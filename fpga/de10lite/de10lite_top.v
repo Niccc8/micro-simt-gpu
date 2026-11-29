@@ -76,8 +76,10 @@ module de10lite_top #(
   wire [7:0] rx_data, tx_data;
   alt_jtag_atlantic #(
     .INSTANCE_ID            (0),
-    .LOG2_RXFIFO_DEPTH      (6),
-    .LOG2_TXFIFO_DEPTH      (6),
+    // 4 KB FIFOs: a 64-byte receive FIFO limits each JTAG transfer and made host writes
+    // about 370 bytes/s on the board (v1 board test).
+    .LOG2_RXFIFO_DEPTH      (12),
+    .LOG2_TXFIFO_DEPTH      (12),
     .SLD_AUTO_INSTANCE_INDEX("YES")
   ) u_jtag (
     .clk     (clk),
