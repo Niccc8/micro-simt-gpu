@@ -49,7 +49,9 @@ def tool_versions() -> dict:
 
 def base_row(tools: dict) -> dict:
     git = sh(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"])
-    dirty = sh(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"])
+    # results/ changes during a run (seed log), so it does not count as a dirty tree.
+    dirty = sh(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no",
+                "--", ".", ":!results"])
     return {"date": datetime.datetime.now().isoformat(timespec="seconds"),
             "git": git + ("-dirty" if dirty else ""), "version": f"v{VERSION}", **tools}
 
