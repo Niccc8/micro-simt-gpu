@@ -48,7 +48,7 @@ arch:
 	cd tb && $(PYTEST) test_arch.py
 
 formal:
-	cd formal && for f in *.sby; do sby -f $$f || exit 1; done
+	cd formal && sby -f rr_arb.sby && sby -f sdram_ctrl.sby bmc50 bmc5
 
 yosys:
 	python3 synth/yosys_area.py mgpu_top

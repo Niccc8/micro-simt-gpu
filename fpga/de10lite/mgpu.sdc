@@ -4,7 +4,7 @@ derive_pll_clocks
 derive_clock_uncertainty
 
 # JTAG (USB Blaster) clock, asynchronous to the core.
-create_clock -name altera_reserved_tck -period 100.000 [get_ports {altera_reserved_tck}]
+# altera_reserved_tck is created by the JTAG hub constraints that Quartus adds.
 set_clock_groups -asynchronous -group [get_clocks {altera_reserved_tck}]
 
 # SDRAM I/O, relative to the clock at the DRAM_CLK pin.

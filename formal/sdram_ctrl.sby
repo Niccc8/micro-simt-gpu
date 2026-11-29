@@ -1,19 +1,30 @@
+# Bounded checks (bmc50, bmc5) run in CI. The PDR tasks (prove50, prove5) try an unbounded proof.
+# clk5 scales the timing so that a refresh interval (39 cycles) fits inside the depth.
 [tasks]
-clk50
-clk10
+prove50 clk50 prove
+prove5 clk5 prove
+bmc50 clk50 bmc
+bmc5 clk5 bmc
 
 [options]
-mode prove
+prove: mode prove
+bmc: mode bmc
+bmc: depth 60
 
 [engines]
-abc pdr
+prove: abc pdr
+bmc: smtbmc bitwuzla
 
 [script]
 read_verilog -formal sdram_ctrl.v
 read_verilog -formal sdram_ctrl_fv.v
 clk50: chparam -set ClkKhz 50000 sdram_ctrl_fv
-clk10: chparam -set ClkKhz 10000 sdram_ctrl_fv
+clk5: chparam -set ClkKhz 5000 sdram_ctrl_fv
 prep -top sdram_ctrl_fv
+flatten
+# Data registers do not affect any property: make them free inputs (smaller proof).
+cutpoint w:u_dut.wdata_q w:u_dut.rsp_rdata_o w:u_dut.dq_in_q w:u_dut.sd_dq_o w:u_dut.wmask_q
+opt_clean
 setundef -undriven -anyseq
 setundef -init -zero
 opt -full

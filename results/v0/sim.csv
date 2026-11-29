@@ -1,0 +1,5 @@
+date,git,version,verilator,cocotb,gcc,yosys,seed,config,kernel,size,bdim,gdim,cycles,warp_instr,lane_instr,mem_wait_cycles,dram_rd_bytes,dram_wr_bytes,cycles_per_instr,ipc,simt_eff,time_us_at_clk,source
+2026-11-29T21:34:34,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,saxpy_i,"{""n"": 4096}",64,64,1009832,152120,1216960,401160,393216,65536,6.638,0.1506,1.0,20196.6,sim
+2026-11-29T21:34:42,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,matmul_i,"{""n"": 16}",64,4,691147,138808,1110464,135903,147456,4096,4.979,0.2008,1.0,13822.9,sim
+2026-11-29T21:34:43,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,matadd_i,"{""n"": 256}",64,4,30965,1464,11712,25097,24576,4096,21.151,0.0473,1.0,619.3,sim
+2026-11-29T21:34:44,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,alu_loop,"{""iters"": 64}",64,1,26318,5936,47488,2571,2048,1024,4.434,0.2255,1.0,526.4,sim
