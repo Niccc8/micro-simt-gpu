@@ -186,6 +186,22 @@ Sources are listed at the end with the date they were read.
 - **Choice:** Each version is a git tag. Feature parameters (`NumWarps`, `NumLanes`, and later feature switches) stay in `rtl/soc/mgpu_cfg.vh`, so experiments such as IPC vs warps run from one tag.
 - **Reason:** The spec asks for "a Git tag plus a config flag".
 
+### D-33 v1 pipeline: uniform 7-stage latency (v1)
+- **Context:** The spec lists 6 stages. An RV32M multiply on MAX 10 needs a second cycle, and the register file has one write port (D-11).
+- **Options:** (a) 6 stages, ALU in 1 cycle, multiply in 2, with a writeback-slot reservation at decode; (b) 7 stages (S F D R X M W) where every fixed-latency result is written in W.
+- **Choice:** (b).
+- **Reason:** No writeback conflicts between fixed-latency results, so no reservation logic. The extra stage costs no throughput: with the barrel rule a warp waits for W anyway, and 7 ready warps fill the pipeline (8 are resident).
+
+### D-34 Long-latency unit, replay and bubble-slot writeback (v1)
+- **Context:** Loads, stores and divides have variable latency but need the single write port.
+- **Choice:** One long-latency unit (LLU). A long instruction that finds the LLU busy is replayed (the warp keeps its PC and waits until the LLU is free). When the LLU has a result, the scheduler inserts one bubble; the LLU writes in W when the bubble arrives.
+- **Reason:** Deterministic, small, and needs no second write port. The cost (one issue slot per long instruction) is counted as the `wb` stall cause.
+
+### D-35 ALU-bound gate kernel (v1)
+- **Context:** The v1 gate asks for IPC >= 0.9 "on an ALU-bound kernel". alu_loop with 64 iterations spends 22 % of its cycles in the fixed start and end loads and stores (uncached until v3).
+- **Choice:** The gate kernel is `alu_long`: alu_loop with 1,024 iterations. v0 is measured on the same kernel from its tag (`tools/baseline_run.py`).
+- **Reason:** The kernel is then ALU-bound, as the gate requires. Both numbers are reported.
+
 ---
 
 ## Sources (read 2026-11-29)

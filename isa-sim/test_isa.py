@@ -11,7 +11,7 @@ import mgpulib as M  # noqa: E402
 
 import os  # noqa: E402
 
-V = int(os.environ.get("MGPU_VERSION", "0"))
+V = int(os.environ.get("MGPU_VERSION", (ROOT / "VERSION").read_text().strip()))
 
 
 @pytest.mark.parametrize("name", list(M.BENCHMARKS))

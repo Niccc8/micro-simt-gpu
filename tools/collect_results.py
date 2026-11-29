@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tb"), str(ROOT / "tools"), str(ROOT / "isa-sim")]
 os.environ["PYTHONPATH"] = os.pathsep.join(sys.path[:3])
 
-VERSION = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+VERSION = int(sys.argv[1]) if len(sys.argv) > 1 else int((ROOT / "VERSION").read_text())
 os.environ["MGPU_VERSION"] = str(VERSION)
 OUT = ROOT / "results" / f"v{VERSION}"
 QDIR = ROOT / "fpga" / "de10lite" / "output_files"
@@ -79,14 +79,18 @@ def collect_sim(tools: dict) -> None:
         c = res["counters"]
         cyc, iss = c["cycles"], c["issued"]
         rows.append({**base_row(tools), "seed": seed,
-                     "config": "warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz",
+                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz",
                      "kernel": name, "size": json.dumps(launch.meta), "bdim": launch.bdim,
                      "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
                      "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],
                      "dram_rd_bytes": c["dram_rd_bytes"], "dram_wr_bytes": c["dram_wr_bytes"],
                      "cycles_per_instr": round(cyc / iss, 3), "ipc": round(iss / cyc, 4),
                      "simt_eff": round(c["lanes"] / (8 * iss), 4),
-                     "time_us_at_clk": round(cyc / CLK_MHZ, 1), "source": "sim"})
+                     "time_us_at_clk": round(cyc / CLK_MHZ, 1),
+                     # No-issue cycles by cause (SPEC section 8), from v1 on.
+                     **{k: c.get(k, "") for k in ("stall_mem", "stall_dep", "stall_wb", "idle",
+                                                  "replays")},
+                     "source": "sim"})
         print(f"{name}: {cyc} cycles, {cyc / iss:.2f} cycles/instr")
     append(OUT / "sim.csv", rows)
 

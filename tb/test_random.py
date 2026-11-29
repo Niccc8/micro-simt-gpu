@@ -37,9 +37,13 @@ def asm_launch(name: str, body: str, seed: int, bdim: int = 64, gdim: int = 2) -
 @pytest.mark.parametrize("i", range(N_RANDOM))
 def test_random_program(i):
     seed = BASE_SEED + i
-    sim.record_seed("random_program", seed, True)
     prog = randprog.generate(seed, V, n=150, diverge=False)
-    coretest.run(asm_launch(f"rand_{i}", prog, seed), V, f"rand_{i}")
+    ok = False
+    try:
+        coretest.run(asm_launch(f"rand_{i}", prog, seed), V, f"rand_{i}")
+        ok = True
+    finally:
+        sim.record_seed("random_program", seed, ok)   # rerun: MGPU_SEED=<seed> MGPU_RANDOM_N=1
 
 
 PRE = """    .text

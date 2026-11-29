@@ -82,6 +82,23 @@ def main() -> None:
         md.append(f"| {k} | " + " | ".join(cells) + " |")
     md.append("")
 
+    causes = ("stall_mem", "stall_dep", "stall_wb", "idle")
+    rows = [(v, k, r) for (v, k), r in sorted(sim.items(), key=lambda x: (vnum(x[0][0]), x[0][1]))
+            if r.get("stall_mem") not in (None, "")]
+    if rows:
+        md += ["## Issue-slot breakdown (sim)", "",
+               "Each cycle either issues a warp instruction or has exactly one stall cause "
+               "(SPEC §8). Values are % of cycles.", "",
+               "| Version | Kernel | issue | mem | dep | wb | idle | replays |",
+               "|---|---|---|---|---|---|---|---|"]
+        for v, k, r in rows:
+            cyc = int(r["cycles"])
+            pct = {c: 100 * int(r[c]) / cyc for c in causes}
+            issue = 100 - sum(pct.values())
+            md.append(f"| {v} | {k} | {issue:.1f} | " +
+                      " | ".join(f"{pct[c]:.1f}" for c in causes) + f" | {r['replays']} |")
+        md.append("")
+
     md += ["## Area and timing (synth)", "",
            "| Version | LEs | Registers | M9K | 9-bit multipliers | Fmax (MHz) | Yosys LUT4 (top) |",
            "|---|---|---|---|---|---|---|"]

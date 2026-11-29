@@ -19,13 +19,18 @@ def by_thread(lines):
     return out
 
 
-def compare(ref_lines, dut_lines, max_report: int = 5) -> list[str]:
-    """Return mismatch descriptions (empty when the traces agree)."""
+def compare(ref_lines, dut_lines, max_report: int = 5, prefix: bool = False) -> list[str]:
+    """Return mismatch descriptions (empty when the traces agree).
+
+    prefix=True (fault runs): the shorter trace of a thread must be a prefix of the longer one,
+    because the two models can stop the other warps at different points after a fault.
+    """
     ref, dut = by_thread(ref_lines), by_thread(dut_lines)
     errors = []
     for key in sorted(set(ref) | set(dut)):
         r, d = ref.get(key, []), dut.get(key, [])
-        for i in range(max(len(r), len(d))):
+        n = min(len(r), len(d)) if prefix else max(len(r), len(d))
+        for i in range(n):
             rl = r[i] if i < len(r) else "<missing>"
             dl = d[i] if i < len(d) else "<missing>"
             if rl != dl:

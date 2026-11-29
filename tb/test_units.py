@@ -16,3 +16,17 @@ def test_sdram():
 
 def test_host():
     sim.run("sim_top", "cocotb_host")
+
+
+def test_mul():
+    if sim.VERSION < 1:
+        import pytest
+        pytest.skip("RV32M starts in v1")
+    sim.run("mgpu_mul", "cocotb_muldiv")
+
+
+def test_div():
+    if sim.VERSION < 1:
+        import pytest
+        pytest.skip("RV32M starts in v1")
+    sim.run("mgpu_div", "cocotb_muldiv")

@@ -208,8 +208,15 @@ def alu_loop(version: int, iters: int = 64, threads: int = 64, bdim: int = 64) -
                   {"out": (oa, 4 * threads)}, check, meta={"iters": iters})
 
 
+def alu_long(version: int) -> Launch:
+    """ALU-bound kernel for the IPC gate: the loop dominates the fixed memory cost."""
+    launch = alu_loop(version, iters=1024)
+    launch.name = "alu_long"
+    return launch
+
+
 BENCHMARKS = {"saxpy_i": saxpy_i, "matmul_i": matmul_i, "matadd_i": matadd_i,
-              "alu_loop": alu_loop}
+              "alu_loop": alu_loop, "alu_long": alu_long}
 
 
 # ---- ISA simulator runner --------------------------------------------------------------

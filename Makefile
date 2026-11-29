@@ -13,7 +13,7 @@
 #   make results     collect metrics into results/v$(MGPU_VERSION)/
 # Quartus (Windows): see fpga/de10lite/README.md.
 
-MGPU_VERSION ?= 0
+MGPU_VERSION ?= $(shell cat VERSION)
 export MGPU_VERSION
 ACT_DIR      ?= $(HOME)/tools/riscv-arch-test
 MGPU_BUILD   ?= $(HOME)/mgpu-build
@@ -48,7 +48,7 @@ arch:
 	cd tb && $(PYTEST) test_arch.py
 
 formal:
-	cd formal && sby -f rr_arb.sby && sby -f sdram_ctrl.sby bmc50 bmc5
+	cd formal && sby -f rr_arb.sby && sby -f sdram_ctrl.sby bmc50 bmc5 && sby -f core.sby
 
 yosys:
 	python3 synth/yosys_area.py mgpu_top

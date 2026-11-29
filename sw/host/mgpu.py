@@ -33,7 +33,7 @@ REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0
        "argp": 0x014, "bdim": 0x018, "gdim": 0x01C, "fault_cause": 0x020, "fault_pc": 0x024,
        "fault_slot": 0x028, "fault_bid": 0x02C}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
-            "blocks"]
+            "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays"]
 MAX_WORDS = 1024     # words per command: keeps each command short on the JTAG link
 
 

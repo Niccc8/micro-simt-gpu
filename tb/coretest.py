@@ -75,7 +75,8 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
     res = json.load(open(jobdir / "result.json"))
     assert res["sdram_errors"] == 0, "SDRAM model reported timing violations"
 
-    errs = tracecmp.compare(ref_trace, open(jobdir / "trace.txt"))
+    errs = tracecmp.compare(ref_trace, open(jobdir / "trace.txt"),
+                            prefix=ref_fault is not None and version >= 1)
     assert not errs, "trace mismatch:\n" + "\n".join(errs)
 
     if ref_fault:

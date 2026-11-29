@@ -18,7 +18,7 @@ from cocotb_tools.runner import get_runner
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("MGPU_BUILD", ROOT / "build"))
-VERSION = int(os.environ.get("MGPU_VERSION", "0"))
+VERSION = int(os.environ.get("MGPU_VERSION", (ROOT / "VERSION").read_text().strip()))
 _PY = [str(ROOT / "tb"), str(ROOT / "tools"), str(ROOT / "isa-sim")]
 sys.path[:0] = _PY
 # The cocotb process inherits this environment; it imports the helpers from these folders.

@@ -31,6 +31,8 @@ module mgpu_decode #(
   output reg         is_bar_o,
   output reg         is_ecall_o,
   output reg         is_ebreak_o,
+  output wire        is_mul_o,       // RV32M mul, mulh, mulhsu, mulhu
+  output wire        is_div_o,       // RV32M div, divu, rem, remu
   output wire [11:0] csr_o
 );
   `include "mgpu_defs.vh"
@@ -58,9 +60,12 @@ module mgpu_decode #(
   // Only pure reads are legal: CSRRS/CSRRC/CSRRSI/CSRRCI with rs1/uimm = 0 never write.
   wire csr_read  = funct3[1] && (rs1 == 5'd0) && csr_known;
 
-  // funct7 legal for OP: 0 for all, 0x20 for SUB/SRA, 0x01 for RV32M.
-  wire op_f7_ok = (funct7 == 7'h00) ||
+  // funct7 legal for OP: 0 for all, 0x20 for SUB/SRA, 0x01 for RV32M (when HasM).
+  wire is_m     = (opc == OPC_OP) && (funct7 == 7'h01) && (HasM != 0);
+  wire op_f7_ok = (funct7 == 7'h00) || is_m ||
                   (funct7 == 7'h20 && (funct3 == 3'b000 || funct3 == 3'b101));
+  assign is_mul_o = is_m && !funct3[2];
+  assign is_div_o = is_m && funct3[2];
   // funct7 legal for shift immediates.
   wire shi_f7_ok = (funct3 == 3'b001) ? (funct7 == 7'h00) :
                    (funct3 == 3'b101) ? (funct7 == 7'h00 || funct7 == 7'h20) : 1'b1;
@@ -110,7 +115,8 @@ module mgpu_decode #(
           illegal_o = (funct3 == 3'b011) || (funct3[2:1] == 2'b11);
         end
         OPC_STORE: begin
-          is_store_o = 1'b1; imm_o = imm_s;
+          // b = rs2: the store data travels as operand B (the ALU result is not used).
+          is_store_o = 1'b1; imm_o = imm_s; b_imm_o = 1'b0;
           illegal_o  = (funct3[2] || funct3 == 3'b011);
         end
         OPC_OP_IMM: begin
@@ -122,7 +128,7 @@ module mgpu_decode #(
           alu_op_o  = {funct7[5], funct3};
           b_imm_o   = 1'b0;
           rd_we_o   = 1'b1;
-          illegal_o = !op_f7_ok || (funct7 == 7'h01 && HasM == 0);
+          illegal_o = !op_f7_ok;
         end
         OPC_MISC_MEM: begin
           // fence and fence.i: no effect in an uncached, in-order core.

@@ -31,6 +31,7 @@ class Gen:
         self.diverge = diverge
         self.uniform = {0}
         self.reserved: set[int] = set()   # live loop counters
+        self.writes: set[int] = set()     # registers written (per loop nesting level)
         self.lines: list[str] = []
         self.label = 0
 
@@ -45,6 +46,7 @@ class Gen:
     def written(self, rd: int, uniform: bool) -> None:
         if rd == 0:
             return
+        self.writes.add(rd)
         if uniform:
             self.uniform.add(rd)
         else:
@@ -137,13 +139,18 @@ class Gen:
         self.lines.append(f"{lab}:")
         self.reserved.add(cnt)
         self.uniform.add(cnt)
-        before = set(self.uniform)
+        outer_writes, self.writes = self.writes, set()
         for _ in range(self.rng.randrange(1, 6)):
             self.one(depth + 1, in_loop=True)
         self.emit(f"addi x{cnt}, x{cnt}, -1")
         self.emit(f"bnez x{cnt}, {lab}b")
         self.reserved.discard(cnt)
-        self.uniform &= before
+        # A later iteration can read a value that an earlier iteration made per-thread, so one
+        # pass over the body is not enough. Every register the body writes is non-uniform
+        # after the loop (conservative and simple). The counter ends at zero in all threads.
+        self.uniform -= self.writes
+        self.uniform.add(cnt)
+        self.writes = outer_writes | self.writes | {cnt}
 
 
 def generate(seed: int, version: int = 0, n: int = 150, diverge: bool = False) -> str:

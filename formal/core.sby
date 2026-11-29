@@ -1,0 +1,34 @@
+# Bounded check of the v1 pipeline invariants with any instruction stream (2 warps x 2 lanes).
+# Depth 60 covers a full divide (34 cycles) and its writeback slot.
+[options]
+mode bmc
+depth 60
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_core.v core_fv.v
+prep -top core_fv
+flatten
+# The 32-bit data registers do not affect the pipeline properties: free them.
+cutpoint w:u_dut.llu_res_q w:u_dut.llu_sdata_q w:u_dut.m_res w:u_dut.w_res
+opt_clean
+setundef -undriven -anyseq
+setundef -init -zero
+opt -full
+techmap
+opt -fast
+setundef -anyseq
+
+[files]
+../rtl/common/mgpu_defs.vh
+../rtl/common/ram_sdp.v
+../rtl/common/rr_arb.v
+../rtl/core/mgpu_alu.v
+../rtl/core/mgpu_decode.v
+../rtl/core/mgpu_regfile.v
+../rtl/core/mgpu_mul.v
+../rtl/core/mgpu_div.v
+../rtl/core/mgpu_core.v
+core_fv.v
