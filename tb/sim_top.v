@@ -8,7 +8,8 @@
 module sim_top #(
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
-  parameter integer InitCycles = 100
+  parameter integer InitCycles = 100,
+  parameter integer ImemAw     = 11
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -29,7 +30,8 @@ module sim_top #(
   wire [12:0] a;
   wire [15:0] dq_to_mem, dq_from_mem;
 
-  mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles)) u_dut (
+  mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles),
+             .ImemAw(ImemAw)) u_dut (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .rx_valid_i (rx_valid_i),

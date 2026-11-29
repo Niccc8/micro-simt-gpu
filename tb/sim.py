@@ -48,7 +48,7 @@ def record_seed(test: str, seed: int, passed: bool) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     new = not out.exists()
     with open(out, "a", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         if new:
             w.writerow(["date", "git", "test", "seed", "result"])
         w.writerow([datetime.datetime.now().isoformat(timespec="seconds"), git_hash(), test,

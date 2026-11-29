@@ -11,18 +11,20 @@
 // Latency:     ALU instruction: 4 cycles (PICK, DEC, EXE, WB). Loads and stores add the memory
 //              time of each active lane.
 // Assumptions: NumWarps and NumLanes are powers of two, NumWarps >= 2.
+//              IMEM holds 2^ImemAw words (11 = 8 KB on the board; compliance builds use more).
 //              v0 has no divergence: a branch that splits the active lanes is a fault.
 module mgpu_core #(
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
-  parameter integer CoreId     = 0
+  parameter integer CoreId     = 0,
+  parameter integer ImemAw     = 11
 ) (
   input  wire                   clk_i,
   input  wire                   rst_ni,
   // Block control
   input  wire                   start_i,
-  input  wire [10:0]            entry_i,   // IMEM word index
+  input  wire [ImemAw-1:0]     entry_i,   // IMEM word index
   input  wire [31:0]            argp_i,
   input  wire [31:0]            bid_i,
   input  wire [31:0]            bdim_i,
@@ -33,7 +35,7 @@ module mgpu_core #(
   output reg  [31:0]            fault_pc_o,
   output reg  [7:0]             fault_slot_o,
   // Instruction memory
-  output wire [10:0]            imem_addr_o,
+  output wire [ImemAw-1:0]     imem_addr_o,
   input  wire [31:0]            imem_rdata_i,
   // Memory (SDRAM lines)
   output wire                   mem_req_o,
@@ -63,12 +65,12 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   reg [2:0]                   state_q;
   reg [NumWarps*NumLanes-1:0] live_q;      // thread has not run exit
-  reg [NumWarps*11-1:0]       pc_q;        // PC word index per warp (v0: one PC per warp)
+  reg [NumWarps*ImemAw-1:0]   pc_q;        // PC word index per warp (v0: one PC per warp)
   reg [WarpW-1:0]             rr_q;        // last picked warp
   reg [WarpW-1:0]             cur_q;       // warp in progress
   reg [NumLanes-1:0]          act_q;       // active lanes of cur_q
   reg [31:0]                  instr_q;
-  reg [10:0]                  npc_q;
+  reg [ImemAw-1:0]            npc_q;
   reg [31:0]                  argp_q, bid_q, bdim_q, gdim_q;
   reg [NumLanes*32-1:0]       res_q;       // rd value; virtual address for stores (trace)
   reg [NumLanes*26-1:0]       maddr_q;     // SDRAM byte address per lane
@@ -81,9 +83,11 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   wire [NumWarps-1:0] warp_live;
   genvar gw;
+  generate
   for (gw = 0; gw < NumWarps; gw = gw + 1) begin : g_warp_live
     assign warp_live[gw] = |live_q[gw*NumLanes +: NumLanes];
   end
+  endgenerate
 
   reg             pick_found;
   reg [WarpW-1:0] pick;
@@ -101,7 +105,7 @@ module mgpu_core #(
     end
   end
 
-  assign imem_addr_o = pc_q[pick*11 +: 11];
+  assign imem_addr_o = pc_q[pick*ImemAw +: ImemAw];
 
   // ---------------------------------------------------------------------------------------
   // Decode and register file
@@ -157,14 +161,29 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // Execute: per-lane datapath
   // ---------------------------------------------------------------------------------------
-  wire [31:0] pc32   = {19'd0, pc_q[cur_q*11 +: 11], 2'b00};
+  wire [31:0] pc32   = {{(30-ImemAw){1'b0}}, pc_q[cur_q*ImemAw +: ImemAw], 2'b00};
   wire [31:0] pc_imm = pc32 + d_imm;   // shared branch/jal target adder
 
-  wire [NumLanes*32-1:0] lane_res, lane_y;
+  wire [NumLanes*32-1:0] lane_res, lane_agen;
   wire [NumLanes*26-1:0] lane_phys;
   wire [NumLanes-1:0]    lane_taken, lane_mis, lane_acc;
 
+  // CSR values that are the same in all lanes: one mux for the whole warp.
+  reg [31:0] csr_uni;
+  always @(*) begin
+    case (d_csr)
+      CSR_BID:  csr_uni = bid_q;
+      CSR_BDIM: csr_uni = bdim_q;
+      CSR_GDIM: csr_uni = gdim_q;
+      CSR_ARGP: csr_uni = argp_q;
+      CSR_WARP: csr_uni = {{(32-WarpW){1'b0}}, cur_q};
+      CSR_CORE: csr_uni = CoreId;
+      default:  csr_uni = 32'd0;
+    endcase
+  end
+
   genvar gl;
+  generate
   for (gl = 0; gl < NumLanes; gl = gl + 1) begin : g_lane
     wire [31:0] rs1 = rs1_data[gl*32 +: 32];
     wire [31:0] rs2 = rs2_data[gl*32 +: 32];
@@ -179,42 +198,35 @@ module mgpu_core #(
       .b_i      (b),
       .y_o      (y),
       .funct3_i (instr_q[14:12]),
-      .cmp_a_i  (rs1),
-      .cmp_b_i  (rs2),
       .taken_o  (taken)
     );
 
-    // CSR read value. slot numbers threads across cores for the stack layout.
+    // Address adder for loads, stores and jalr. It is separate from the ALU, so the fault
+    // and divergence checks do not wait for the ALU result mux (v0 critical path).
+    wire [31:0] agen = rs1 + d_imm;
+
+    // Per-lane CSR values: tid, lane and sp0. slot numbers threads across cores.
     wire [31:0] tid  = cur_q * NumLanes + gl;
     wire [31:0] slot = CoreId * NumWarps * NumLanes + tid;
-    reg  [31:0] csr_val;
-    always @(*) begin
-      case (d_csr)
-        CSR_TID:  csr_val = tid;
-        CSR_BID:  csr_val = bid_q;
-        CSR_BDIM: csr_val = bdim_q;
-        CSR_GDIM: csr_val = gdim_q;
-        CSR_ARGP: csr_val = argp_q;
-        CSR_LANE: csr_val = gl;
-        CSR_WARP: csr_val = {{(32-WarpW){1'b0}}, cur_q};
-        CSR_CORE: csr_val = CoreId;
-        CSR_SP0:  csr_val = LOCAL_BASE + (slot + 32'd1) * StackBytes;
-        default:  csr_val = 32'd0;
-      endcase
-    end
+    wire [31:0] csr_val = (d_csr == CSR_TID)  ? tid :
+                          (d_csr == CSR_LANE) ? gl :
+                          (d_csr == CSR_SP0)  ? LOCAL_BASE + (slot + 32'd1) * StackBytes :
+                          csr_uni;
 
-    assign lane_res[gl*32 +: 32] = (d_res_sel == RES_LINK) ? pc32 + 32'd4 :
-                                   (d_res_sel == RES_CSR)  ? csr_val : y;
-    assign lane_y[gl*32 +: 32]   = y;
-    assign lane_taken[gl]        = taken;
+    assign lane_res[gl*32 +: 32]  = (d_res_sel == RES_LINK) ? pc32 + 32'd4 :
+                                    (d_res_sel == RES_CSR)  ? csr_val : y;
+    assign lane_agen[gl*32 +: 32] = agen;
+    assign lane_taken[gl]         = taken;
 
-    // Address translation and faults (loads and stores only use these).
-    wire in_global = (y[31:26] == 6'b100000) && (y[25:0] < LOCAL_PHYS);
-    wire in_local  = (y[31:28] == REGION_LOCAL) && ({4'd0, y[27:0]} < LocalBytes);
-    assign lane_phys[gl*26 +: 26] = in_local ? LOCAL_PHYS + y[25:0] : y[25:0];
+    // Address translation and faults. LOCAL_PHYS is aligned to 1 MB and LOCAL is at most
+    // 1 MB, so the LOCAL mapping is an OR, not an adder.
+    wire in_global = (agen[31:26] == 6'b100000) && (agen[25:0] < LOCAL_PHYS);
+    wire in_local  = (agen[31:28] == REGION_LOCAL) && ({4'd0, agen[27:0]} < LocalBytes);
+    assign lane_phys[gl*26 +: 26] = in_local ? (LOCAL_PHYS | {6'd0, agen[19:0]}) : agen[25:0];
     assign lane_acc[gl] = !(in_global || in_local);
-    assign lane_mis[gl] = (d_size == 2'd1 && y[0]) || (d_size == 2'd2 && y[1:0] != 2'b00);
+    assign lane_mis[gl] = (d_size == 2'd1 && agen[0]) || (d_size == 2'd2 && agen[1:0] != 2'b00);
   end
+  endgenerate
 
   // Lowest active lane, and lowest lane with a memory fault.
   reg [LaneW-1:0] first_act, first_mf;
@@ -241,19 +253,19 @@ module mgpu_core #(
   // Next PC and divergence. All active lanes must agree (v0).
   wire [NumLanes-1:0] t_act    = lane_taken & act_q;
   wire                any_t    = |t_act;
-  wire [31:0]         jalr_t0  = {lane_y[first_act*32 + 1 +: 31], 1'b0};
+  wire [31:0]         jalr_t0  = {lane_agen[first_act*32 + 1 +: 31], 1'b0};
   reg                 jalr_div;
   integer m;
   always @(*) begin
     jalr_div = 1'b0;
     for (m = 0; m < NumLanes; m = m + 1)
-      if (act_q[m] && {lane_y[m*32 + 1 +: 31], 1'b0} != jalr_t0) jalr_div = 1'b1;
+      if (act_q[m] && lane_agen[m*32 + 1 +: 31] != jalr_t0[31:1]) jalr_div = 1'b1;
   end
   wire        diverge = (d_branch && any_t && t_act != act_q) || (d_jalr && jalr_div);
   wire [31:0] npc     = d_jalr ? jalr_t0 : (d_jal || (d_branch && any_t)) ? pc_imm :
                         pc32 + 32'd4;
   wire        npc_mis = npc[1:0] != 2'b00;
-  wire        npc_acc = npc[31:13] != 19'd0;
+  wire        npc_acc = npc[31:ImemAw+2] != {(30-ImemAw){1'b0}};
 
   reg       exe_fault;
   reg [4:0] exe_cause;
@@ -319,7 +331,7 @@ module mgpu_core #(
         S_IDLE: begin
           if (start_i) begin
             for (w = 0; w < NumWarps; w = w + 1) begin
-              pc_q[w*11 +: 11] <= entry_i;
+              pc_q[w*ImemAw +: ImemAw] <= entry_i;
               for (l = 0; l < NumLanes; l = l + 1)
                 live_q[w*NumLanes + l] <= (w * NumLanes + l) < bdim_i;
             end
@@ -350,14 +362,14 @@ module mgpu_core #(
           res_q   <= lane_res;
           maddr_q <= lane_phys;
           sdata_q <= rs2_data;
-          npc_q   <= npc[12:2];
-          if (d_store) res_q <= lane_y;   // virtual address, for the trace
+          npc_q   <= npc[ImemAw+1:2];
+          if (d_store) res_q <= lane_agen;   // virtual address, for the trace
           if (exe_fault) begin
             fault_o       <= 1'b1;
             fault_cause_o <= exe_cause;
             fault_pc_o    <= pc32;
             fault_slot_o  <= {{(8-WarpW-LaneW){1'b0}}, cur_q, fault_lane};
-            live_q        <= {NumWarps*NumLanes{1'b0}};
+            // live_q is not cleared here (critical path); the next start rewrites it.
             state_q       <= S_IDLE;
           end else if (is_mem) begin
             pend_q  <= act_q;
@@ -376,7 +388,7 @@ module mgpu_core #(
           if (pend_q == {NumLanes{1'b0}}) state_q <= S_WB;
         end
         S_WB: begin
-          pc_q[cur_q*11 +: 11] <= npc_q;
+          pc_q[cur_q*ImemAw +: ImemAw] <= npc_q;
           if (d_exit) live_q[cur_q*NumLanes +: NumLanes] <= live_q[cur_q*NumLanes +: NumLanes] & ~act_q;
           state_q <= S_PICK;
         end

@@ -35,7 +35,7 @@ async def branch_random(dut):
         for _ in range(N):
             a = operand()
             b = a if random.random() < 0.2 else operand()
-            dut.funct3_i.value, dut.cmp_a_i.value, dut.cmp_b_i.value = f3, a, b
+            dut.funct3_i.value, dut.op_i.value, dut.a_i.value, dut.b_i.value = f3, 0b1000, a, b
             await Timer(1, "ns")
             exp = isa.branch_taken(f3, a, b)
             assert bool(dut.taken_o.value) == exp, f"f3 {f3} a={a:#x} b={b:#x}"

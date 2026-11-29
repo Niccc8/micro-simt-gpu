@@ -1,0 +1,141 @@
+"""Collect the metrics of one MGPU version into results/v<N>/*.csv.
+
+  sim.csv    one row per kernel run on the RTL (Verilator): cycles, IPC, SIMT efficiency ...
+  synth.csv  one row per synthesis run: Quartus LEs, registers, M9K, multipliers, Fmax;
+             Yosys LUT and DFF estimate.
+
+Every row has the date, git hash, tool versions, seed and configuration, and a source label
+("sim" or "synth"). Numbers are never typed in by hand.
+Usage: python3 tools/collect_results.py <version> [--no-sim] [--no-synth]
+"""
+from __future__ import annotations
+
+import csv
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tb"), str(ROOT / "tools"), str(ROOT / "isa-sim")]
+os.environ["PYTHONPATH"] = os.pathsep.join(sys.path[:3])
+
+VERSION = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+os.environ["MGPU_VERSION"] = str(VERSION)
+OUT = ROOT / "results" / f"v{VERSION}"
+QDIR = ROOT / "fpga" / "de10lite" / "output_files"
+CLK_MHZ = 50.0          # board clock of this version (fpga/de10lite PLL setting)
+
+
+def sh(cmd: list[str]) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return "n/a"
+
+
+def tool_versions() -> dict:
+    import cocotb
+    return {
+        "verilator": sh(["verilator", "--version"]).split(" rev")[0].replace("Verilator ", ""),
+        "cocotb": cocotb.__version__,
+        "gcc": sh(["riscv-none-elf-gcc", "-dumpversion"]),
+        "yosys": sh(["yosys", "-V"]).split(" (")[0].replace("Yosys ", ""),
+    }
+
+
+def base_row(tools: dict) -> dict:
+    git = sh(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"])
+    dirty = sh(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"])
+    return {"date": datetime.datetime.now().isoformat(timespec="seconds"),
+            "git": git + ("-dirty" if dirty else ""), "version": f"v{VERSION}", **tools}
+
+
+def append(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with open(path, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+        if new:
+            w.writeheader()
+        w.writerows(rows)
+
+
+def collect_sim(tools: dict) -> None:
+    import coretest
+    import mgpulib as M
+    import sim
+    rows = []
+    for name, fn in M.BENCHMARKS.items():
+        launch = fn(VERSION)
+        seed = sim.pick_seed()
+        os.environ["MGPU_SEED"] = str(seed)
+        res = coretest.run(launch, VERSION, name)
+        c = res["counters"]
+        cyc, iss = c["cycles"], c["issued"]
+        rows.append({**base_row(tools), "seed": seed,
+                     "config": "warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz",
+                     "kernel": name, "size": json.dumps(launch.meta), "bdim": launch.bdim,
+                     "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
+                     "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],
+                     "dram_rd_bytes": c["dram_rd_bytes"], "dram_wr_bytes": c["dram_wr_bytes"],
+                     "cycles_per_instr": round(cyc / iss, 3), "ipc": round(iss / cyc, 4),
+                     "simt_eff": round(c["lanes"] / (8 * iss), 4),
+                     "time_us_at_clk": round(cyc / CLK_MHZ, 1), "source": "sim"})
+        print(f"{name}: {cyc} cycles, {cyc / iss:.2f} cycles/instr")
+    append(OUT / "sim.csv", rows)
+
+
+def quartus_row(tools: dict) -> dict | None:
+    fit = QDIR / "mgpu.fit.summary"
+    sta = QDIR / "mgpu.sta.rpt"
+    fitrpt = QDIR / "mgpu.fit.rpt"
+    if not (fit.exists() and sta.exists()):
+        return None
+    s = fit.read_text(errors="replace")
+    num = lambda pat, txt: int(re.search(pat, txt).group(1).replace(",", ""))
+    st = sta.read_text(errors="replace")
+    fmax = re.search(r"Slow 1200mV 85C Model Fmax Summary.*?;\s*([\d.]+) MHz\s*;\s*([\d.]+) MHz"
+                     r"\s*;\s*u_pll\|auto_generated\|pll1\|clk\[0\]", st, re.S)
+    m9k = re.search(r";\s*M9Ks\s*;\s*(\d+)\s*/", fitrpt.read_text(errors="replace")) if fitrpt.exists() else None
+    qver = re.search(r"Quartus Prime Version\s*:\s*(.*)", s)
+    return {**base_row(tools), "quartus": qver.group(1).strip() if qver else "n/a",
+            "tool": "quartus", "top": "de10lite_top", "device": "10M50DAF484C7G",
+            "config": "warps=8 lanes=8 imem=8KB",
+            "le": num(r"Total logic elements\s*:\s*([\d,]+)", s),
+            "registers": num(r"Total registers\s*:\s*([\d,]+)", s),
+            "memory_bits": num(r"Total memory bits\s*:\s*([\d,]+)", s),
+            "m9k": int(m9k.group(1)) if m9k else "",
+            "mult9": num(r"Embedded Multiplier 9-bit elements\s*:\s*([\d,]+)", s),
+            "fmax_mhz": float(fmax.group(2)) if fmax else "",
+            "lut_yosys": "", "dff_yosys": "", "source": "synth"}
+
+
+def collect_synth(tools: dict) -> None:
+    rows = []
+    q = quartus_row(tools)
+    if q:
+        rows.append(q)
+    for top in ("mgpu_top", "mgpu_core"):
+        y = json.loads(sh(["python3", str(ROOT / "synth/yosys_area.py"), top]).splitlines()[-1])
+        r = {k: "" for k in (q or {})} if q else {}
+        r.update({**base_row(tools), "quartus": "", "tool": "yosys", "top": top,
+                  "device": "generic LUT4", "config": "warps=8 lanes=8",
+                  "le": "", "registers": "", "memory_bits": "", "m9k": "", "mult9": "",
+                  "fmax_mhz": "", "lut_yosys": y["lut"], "dff_yosys": y["dff"],
+                  "source": "synth"})
+        rows.append(r)
+    append(OUT / "synth.csv", rows)
+    for r in rows:
+        print({k: r[k] for k in ("tool", "top", "le", "m9k", "fmax_mhz", "lut_yosys")})
+
+
+if __name__ == "__main__":
+    tools = tool_versions()
+    if "--no-sim" not in sys.argv:
+        collect_sim(tools)
+    if "--no-synth" not in sys.argv:
+        collect_synth(tools)

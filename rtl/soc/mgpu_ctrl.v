@@ -19,7 +19,8 @@
 module mgpu_ctrl #(
   parameter integer Version  = 0,
   parameter integer NumWarps = 8,
-  parameter integer NumLanes = 8
+  parameter integer NumLanes = 8,
+  parameter integer ImemAw   = 11
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -30,7 +31,7 @@ module mgpu_ctrl #(
   output reg         bus_ack_o,
   output reg  [31:0] bus_rdata_o,
   output reg         core_start_o,
-  output wire [10:0] entry_o,     // IMEM word index
+  output wire [ImemAw-1:0] entry_o,   // IMEM word index
   output reg  [31:0] argp_o,
   output reg  [31:0] bid_o,
   output reg  [31:0] bdim_o,
@@ -58,12 +59,12 @@ module mgpu_ctrl #(
   reg [NumCnt*40-1:0] cnt_q;
 
   assign status_o = {fault_q, done_q, busy_q};
-  assign entry_o  = entry_q[12:2];
+  assign entry_o  = entry_q[ImemAw+1:2];
 
   wire launch = bus_req_i && !bus_ack_o && bus_we_i && bus_addr_i == 12'h008 &&
                 bus_wdata_i[0] && !busy_q;
   wire bad_cfg = bdim_o == 32'd0 || bdim_o > NumWarps * NumLanes ||
-                 entry_q[31:13] != 19'd0 || entry_q[1:0] != 2'd0;
+                 entry_q[31:ImemAw+2] != {(30-ImemAw){1'b0}} || entry_q[1:0] != 2'd0;
 
   // Register read mux.
   reg [31:0] rd;

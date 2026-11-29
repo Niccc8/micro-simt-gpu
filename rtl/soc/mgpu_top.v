@@ -15,7 +15,8 @@ module mgpu_top #(
   parameter integer StackBytes = 256,
   parameter integer ClkKhz     = 50000,
   parameter integer InitCycles = 10000,
-  parameter integer RdExtra    = 0
+  parameter integer RdExtra    = 0,
+  parameter integer ImemAw     = 11    // IMEM words = 2^ImemAw (11: 8 KB)
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -75,14 +76,14 @@ module mgpu_top #(
   wire        ctrl_ack;
   wire [31:0] ctrl_rdata;
   wire        core_start, core_done, core_fault;
-  wire [10:0] entry;
+  wire [ImemAw-1:0] entry;
   wire [31:0] argp, bid, bdim, gdim, fault_pc;
   wire [4:0]  fault_cause;
   wire [7:0]  fault_slot;
   wire        ev_issue, ev_mem, ev_dram_rd, ev_dram_wr;
   wire [3:0]  ev_lanes;
 
-  mgpu_ctrl #(.Version(0), .NumWarps(NumWarps), .NumLanes(NumLanes)) u_ctrl (
+  mgpu_ctrl #(.Version(0), .NumWarps(NumWarps), .NumLanes(NumLanes), .ImemAw(ImemAw)) u_ctrl (
     .clk_i              (clk_i),
     .rst_ni             (rst_ni),
     .bus_req_i          (to_ctrl),
@@ -113,14 +114,16 @@ module mgpu_top #(
   // ---------------------------------------------------------------------------------------
   // IMEM: the host writes through region 0x0; the core reads.
   // ---------------------------------------------------------------------------------------
-  wire [10:0] imem_raddr;
+  wire [ImemAw-1:0] imem_raddr;
   wire [31:0] imem_rdata;
-  wire        imem_we = to_other && bus_we && bus_addr[31:13] == 19'd0 && !other_ack_q;
+  wire        imem_we = to_other && bus_we && bus_addr[31:ImemAw+2] == {(30-ImemAw){1'b0}} &&
+                        !other_ack_q;
 
-  ram_sdp #(.Width(32), .Depth(2048)) u_imem (
+  // SimImemLoad: simulation can fill IMEM from +imem_load=<file> (large compliance programs).
+  ram_sdp #(.Width(32), .Depth(1 << ImemAw), .SimImemLoad(1)) u_imem (
     .clk_i   (clk_i),
     .we_i    (imem_we),
-    .waddr_i (bus_addr[12:2]),
+    .waddr_i (bus_addr[ImemAw+1:2]),
     .wdata_i (bus_wdata),
     .raddr_i (imem_raddr),
     .rdata_o (imem_rdata)
@@ -134,7 +137,8 @@ module mgpu_top #(
   wire [127:0] core_wdata, mem_rdata;
   wire [15:0]  core_wmask;
 
-  mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes)) u_core (
+  mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes),
+              .ImemAw(ImemAw)) u_core (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
     .start_i       (core_start),

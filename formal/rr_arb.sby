@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc yices
+
+[script]
+read_verilog -formal rr_arb.v
+read_verilog -formal rr_arb_fv.v
+prep -top rr_arb_fv
+
+[files]
+../rtl/common/rr_arb.v
+rr_arb_fv.v

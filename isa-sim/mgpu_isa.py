@@ -42,6 +42,7 @@ class Config:
     num_lanes: int = 8
     stack_bytes: int = 256
     core_id: int = 0
+    imem_words: int = IMEM_WORDS     # 2048 on the board; compliance builds use more
 
     @property
     def has_m(self) -> bool:
@@ -215,7 +216,7 @@ class Machine:
     def __init__(self, cfg: Config | None = None):
         self.cfg = cfg or Config()
         self.mem = bytearray(SDRAM_BYTES)
-        self.imem = [0] * IMEM_WORDS
+        self.imem = [0] * self.cfg.imem_words
         self._dec: dict[int, Decoded] = {}
 
     # ---- memory helpers (host view) ------------------------------------------------------
@@ -242,7 +243,8 @@ class Machine:
     # ---- launch --------------------------------------------------------------------------
     def launch(self, entry: int, argp: int, bdim: int, gdim: int, trace=None) -> Stats:
         cfg = self.cfg
-        if bdim == 0 or bdim > cfg.num_warps * cfg.num_lanes or entry >> 13 or entry & 3:
+        bad_entry = entry >= 4 * cfg.imem_words or entry & 3
+        if bdim == 0 or bdim > cfg.num_warps * cfg.num_lanes or bad_entry:
             raise Fault(CONFIG)
         stats = Stats()
         for bid in range(gdim):
@@ -361,7 +363,7 @@ class Machine:
         if d.kind != "exit":
             if npc & 3:
                 fault(FETCH_MISALIGNED)
-            if npc >> 13:
+            if npc >= 4 * cfg.imem_words:
                 fault(FETCH_ACCESS)
 
         # Commit.

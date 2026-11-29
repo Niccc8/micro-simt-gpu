@@ -1,0 +1,4 @@
+{
+  "extraPaths": ["tb", "tools", "isa-sim"],
+  "reportMissingModuleSource": false
+}

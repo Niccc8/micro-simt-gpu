@@ -1,0 +1,26 @@
+[tasks]
+clk50
+clk10
+
+[options]
+mode prove
+
+[engines]
+abc pdr
+
+[script]
+read_verilog -formal sdram_ctrl.v
+read_verilog -formal sdram_ctrl_fv.v
+clk50: chparam -set ClkKhz 50000 sdram_ctrl_fv
+clk10: chparam -set ClkKhz 10000 sdram_ctrl_fv
+prep -top sdram_ctrl_fv
+setundef -undriven -anyseq
+setundef -init -zero
+opt -full
+techmap
+opt -fast
+setundef -anyseq
+
+[files]
+../rtl/mem/sdram_ctrl.v
+sdram_ctrl_fv.v

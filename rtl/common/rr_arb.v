@@ -15,6 +15,10 @@ module rr_arb #(
   input  wire [N-1:0] req_i,
   input  wire         en_i,
   output reg  [N-1:0] gnt_o
+`ifdef FORMAL
+  ,
+  output wire [$clog2(N)-1:0] last_o   // formal only: priority pointer for the fairness proof
+`endif
 );
   localparam integer W = $clog2(N);
 
@@ -46,6 +50,7 @@ module rr_arb #(
   end
 
 `ifdef FORMAL
+  assign last_o = last_q;
   // Grant is one-hot or zero, and only goes to a requester.
   always @(*) begin
     assert ((gnt_o & (gnt_o - 1'b1)) == {N{1'b0}});

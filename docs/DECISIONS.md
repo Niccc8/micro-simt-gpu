@@ -20,7 +20,7 @@ Sources are listed at the end with the date they were read.
   - Clock `clk_i`; other clocks start with `clk_` (for example `clk_pix_i`).
   - Tunable `parameter`s are UpperCamelCase. Constants in `rtl/common/mgpu_defs.vh` are ALL_CAPS `localparam`s.
   - `always @(posedge clk_i or negedge rst_ni)` with `<=` only. `always @(*)` with `=` only. Every `case` has a `default`.
-  - Named generate blocks, no `generate`/`endgenerate` keywords. Named port connections only.
+  - Named generate blocks inside `generate`/`endgenerate` (revised in v0: Quartus's Verilog-2001 mode and other 2001-level tools need the keywords; Verilog-2005 allows them). Named port connections only.
   - Explicit literal widths. No `X` literals in RTL. 2-space indent, 100 columns.
 - **Reason:** Consistent names make flattened buses readable and match industry practice.
 

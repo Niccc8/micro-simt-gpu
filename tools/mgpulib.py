@@ -37,6 +37,11 @@ def build_kernel(src: str | Path, version: int, extra: list[str] | None = None) 
     if not src.is_absolute():
         src = ROOT / src
     out = BUILD / "sw" / f"v{version}" / (src.stem + ".elf")
+    if os.environ.get("MGPU_NO_BUILD"):
+        # Board host on Windows: use the ELF that WSL built (MGPU_BUILD points at it).
+        if not out.exists():
+            raise FileNotFoundError(f"{out}: build the kernels in WSL first")
+        return out
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [GCC, f"-march={MARCH[version]}", "-mabi=ilp32", "-O2", "-mno-relax",
            "-nostdlib", "-ffreestanding", "-fno-tree-loop-distribute-patterns",
@@ -54,10 +59,11 @@ class Image:
     text_bytes: int
 
 
-def load_elf(path: str | Path) -> Image:
+def load_elf(path: str | Path, imem_words: int = mgpu_isa.IMEM_WORDS) -> Image:
+    limit = 4 * imem_words
     with open(path, "rb") as f:
         elf = ELFFile(f)
-        imem = [0] * mgpu_isa.IMEM_WORDS
+        imem = [0] * imem_words
         segs = []
         text = 0
         for seg in elf.iter_segments():
@@ -65,9 +71,9 @@ def load_elf(path: str | Path) -> Image:
                 continue
             data = seg.data() + bytes(seg["p_memsz"] - seg["p_filesz"])
             addr = seg["p_vaddr"]
-            if addr < 0x2000:
-                if addr + len(data) > 0x2000:
-                    raise ValueError("kernel text does not fit in 8 KB IMEM")
+            if addr < limit:
+                if addr + len(data) > limit:
+                    raise ValueError(f"kernel text does not fit in {limit} bytes of IMEM")
                 for i in range(0, len(data), 4):
                     imem[(addr + i) // 4] = int.from_bytes(data[i:i + 4].ljust(4, b"\0"),
                                                            "little")
@@ -96,6 +102,7 @@ class Launch:
     argp: int = ARGS_ADDR
     entry: int = 0
     meta: dict = field(default_factory=dict)
+    imem_aw: int = 11          # IMEM words = 2^imem_aw (compliance builds use more)
 
 
 class Heap:
@@ -208,8 +215,8 @@ BENCHMARKS = {"saxpy_i": saxpy_i, "matmul_i": matmul_i, "matadd_i": matadd_i,
 # ---- ISA simulator runner --------------------------------------------------------------
 def run_isa(launch: Launch, version: int, trace: list | None = None):
     """Run a Launch on the ISA simulator. Returns (outputs, stats)."""
-    m = mgpu_isa.Machine(mgpu_isa.Config(version=version))
-    img = load_elf(launch.elf)
+    m = mgpu_isa.Machine(mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw))
+    img = load_elf(launch.elf, 1 << launch.imem_aw)
     m.load_imem(img.imem)
     for addr, data in img.segments + launch.inputs:
         m.write_global(addr, data)

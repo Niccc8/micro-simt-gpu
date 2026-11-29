@@ -22,6 +22,7 @@ module mgpu_regfile #(
   input  wire [NumLanes*32-1:0]   wdata_i
 );
   genvar l;
+  generate
   for (l = 0; l < NumLanes; l = l + 1) begin : g_lane
     ram_sdp #(.Width(32), .Depth(NumWarps * 32)) u_copy_a (
       .clk_i   (clk_i),
@@ -40,5 +41,6 @@ module mgpu_regfile #(
       .rdata_o (rdata_b_o[l*32 +: 32])
     );
   end
+  endgenerate
 endmodule
 `default_nettype wire

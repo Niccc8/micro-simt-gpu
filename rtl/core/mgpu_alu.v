@@ -3,44 +3,60 @@
 //
 // Purpose:     Computes the ALU result for op_i and the branch condition for funct3_i.
 // Ports:       op_i uses the ALU_* codes in mgpu_defs.vh. a_i/b_i are the operands.
-//              cmp_a_i/cmp_b_i are rs1/rs2 for the branch compare (separate from a_i/b_i,
-//              because a branch also adds pc + imm on the shared target adder).
+//              taken_o is the branch condition for funct3_i. It is valid when the decoder
+//              sets op_i = ALU_SUB, a_i = rs1 and b_i = rs2 (all branches do); the branch
+//              target uses a separate pc + imm adder in the core.
 // Latency:     Combinational.
 // Assumptions: funct3_i is a valid branch funct3 when the caller uses taken_o.
+//              Area: one 33-bit adder serves ADD, SUB, SLT, SLTU and the branch compare, and
+//              one right shifter serves SRL, SRA and SLL (SLL shifts the bit-reversed operand).
 module mgpu_alu (
   input  wire [3:0]  op_i,
   input  wire [31:0] a_i,
   input  wire [31:0] b_i,
   output reg  [31:0] y_o,
   input  wire [2:0]  funct3_i,
-  input  wire [31:0] cmp_a_i,
-  input  wire [31:0] cmp_b_i,
   output reg         taken_o
 );
   `include "mgpu_defs.vh"
 
-  wire [4:0] shamt = b_i[4:0];
+  function [31:0] rev32(input [31:0] x);
+    integer i;
+    begin
+      for (i = 0; i < 32; i = i + 1) rev32[i] = x[31 - i];
+    end
+  endfunction
+
+  // Subtract for SUB, SLT, SLTU; add otherwise. sum[32] is the inverted borrow for SUB.
+  wire        sub = (op_i == ALU_SUB) || (op_i == ALU_SLT) || (op_i == ALU_SLTU);
+  wire [32:0] sum = {1'b0, a_i} + {1'b0, sub ? ~b_i : b_i} + {32'd0, sub};
+  wire        ltu = !sum[32];
+  wire        lt  = (a_i[31] != b_i[31]) ? a_i[31] : sum[31];
+
+  // One shifter. A left shift is a right shift of the bit-reversed operand.
+  wire        left    = (op_i == ALU_SLL);
+  wire [31:0] sh_in   = left ? rev32(a_i) : a_i;
+  wire [32:0] sh_ext  = {(op_i == ALU_SRA) && a_i[31], sh_in};
+  /* verilator lint_off UNUSEDSIGNAL */
+  wire [32:0] sh_full = $signed(sh_ext) >>> b_i[4:0];   // bit 32 is only the sign fill
+  /* verilator lint_on UNUSEDSIGNAL */
+  wire [31:0] sh_out  = left ? rev32(sh_full[31:0]) : sh_full[31:0];
 
   always @(*) begin
     case (op_i)
-      ALU_ADD:  y_o = a_i + b_i;
-      ALU_SUB:  y_o = a_i - b_i;
-      ALU_SLL:  y_o = a_i << shamt;
-      ALU_SLT:  y_o = {31'd0, $signed(a_i) < $signed(b_i)};
-      ALU_SLTU: y_o = {31'd0, a_i < b_i};
-      ALU_XOR:  y_o = a_i ^ b_i;
-      ALU_SRL:  y_o = a_i >> shamt;
-      ALU_SRA:  y_o = $unsigned($signed(a_i) >>> shamt);
-      ALU_OR:   y_o = a_i | b_i;
-      ALU_AND:  y_o = a_i & b_i;
-      default:  y_o = 32'd0;
+      ALU_ADD, ALU_SUB:          y_o = sum[31:0];
+      ALU_SLT:                   y_o = {31'd0, lt};
+      ALU_SLTU:                  y_o = {31'd0, ltu};
+      ALU_SLL, ALU_SRL, ALU_SRA: y_o = sh_out;
+      ALU_XOR:                   y_o = a_i ^ b_i;
+      ALU_OR:                    y_o = a_i | b_i;
+      ALU_AND:                   y_o = a_i & b_i;
+      default:                   y_o = 32'd0;
     endcase
   end
 
   // Branch funct3: 000 beq, 001 bne, 100 blt, 101 bge, 110 bltu, 111 bgeu.
-  wire eq  = cmp_a_i == cmp_b_i;
-  wire lt  = $signed(cmp_a_i) < $signed(cmp_b_i);
-  wire ltu = cmp_a_i < cmp_b_i;
+  wire eq = sum[31:0] == 32'd0;
 
   always @(*) begin
     case (funct3_i[2:1])

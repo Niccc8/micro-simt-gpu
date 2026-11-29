@@ -48,20 +48,29 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
 
     jobdir = M.BUILD / "jobs" / f"v{version}" / tag
     jobdir.mkdir(parents=True, exist_ok=True)
-    img = M.load_elf(launch.elf)
+    img = M.load_elf(launch.elf, 1 << launch.imem_aw)
     write_hex(jobdir / "sdram.hex", img.segments + launch.inputs)
+    # Large programs go into IMEM by $readmemh; small ones through the host protocol.
+    backdoor = launch.imem_aw > 11
+    if backdoor:
+        with open(jobdir / "imem.hex", "w") as f:
+            f.writelines(f"{w:08x}\n" for w in img.imem[:(img.text_bytes + 3) // 4])
     lo = min(a for a, _ in launch.outputs.values()) - mgpu_isa.GLOBAL_BASE
     hi = max(a + n for a, n in launch.outputs.values()) - mgpu_isa.GLOBAL_BASE
-    job = {"imem": img.imem[:(img.text_bytes + 3) // 4], "entry": launch.entry,
+    job = {"imem": [] if backdoor else img.imem[:(img.text_bytes + 3) // 4],
+           "entry": launch.entry,
            "argp": launch.argp, "bdim": launch.bdim, "gdim": launch.gdim,
            "dump_lo": lo // 2, "dump_hi": (hi + 1) // 2 - 1,
            "result": str(jobdir / "result.json")}
     json.dump(job, open(jobdir / "job.json", "w"))
     for p in ("trace.txt", "result.json", "dump.hex"):
         (jobdir / p).unlink(missing_ok=True)
-    sim.run("sim_top", "cocotb_core", defines={"MGPU_TRACE": 1},
-            plusargs=[f"+trace={jobdir / 'trace.txt'}", f"+sdram_load={jobdir / 'sdram.hex'}",
-                      f"+sdram_dump={jobdir / 'dump.hex'}"],
+    plus = [f"+trace={jobdir / 'trace.txt'}", f"+sdram_load={jobdir / 'sdram.hex'}",
+            f"+sdram_dump={jobdir / 'dump.hex'}"]
+    if backdoor:
+        plus.append(f"+imem_load={jobdir / 'imem.hex'}")
+    sim.run("sim_top", "cocotb_core", parameters={"ImemAw": launch.imem_aw},
+            defines={"MGPU_TRACE": 1, "MGPU_SIM": 1}, plusargs=plus,
             env={"MGPU_JOB": str(jobdir / "job.json")})
     res = json.load(open(jobdir / "result.json"))
     assert res["sdram_errors"] == 0, "SDRAM model reported timing violations"

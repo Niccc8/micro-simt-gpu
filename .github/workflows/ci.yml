@@ -1,0 +1,109 @@
+# MGPU continuous integration: every push runs lint, simulation, compliance and formal checks.
+# Quartus does not run here (too large for a runner); its reports are committed under results/.
+name: ci
+
+on: [push, pull_request]
+
+env:
+  OSS_CAD_DATE: "2026-11-29"
+  OSS_CAD_FILE: "oss-cad-suite-linux-x64-20261129.tgz"
+  GCC_VER: "15.2.0-1"
+  SAIL_VER: "0.16"
+  ACT_COMMIT: "5f23163"
+  MGPU_TOOLS: /home/runner/tools
+  MGPU_BUILD: /home/runner/mgpu-build
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache tools
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/tools
+          key: tools-${{ env.OSS_CAD_DATE }}-${{ env.GCC_VER }}
+
+      - name: Install OSS CAD Suite and RISC-V GCC
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $MGPU_TOOLS && cd $MGPU_TOOLS
+          wget -q https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD_DATE/$OSS_CAD_FILE
+          tar xzf $OSS_CAD_FILE && rm $OSS_CAD_FILE
+          wget -q https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$GCC_VER/xpack-riscv-none-elf-gcc-$GCC_VER-linux-x64.tar.gz
+          tar xzf xpack-riscv-none-elf-gcc-$GCC_VER-linux-x64.tar.gz && rm xpack-*.tar.gz
+
+      - name: Python environment
+        run: |
+          python3 -m venv ~/mgpu-venv
+          ~/mgpu-venv/bin/pip install -q "cocotb>=2.0,<3" numpy pytest pyelftools matplotlib
+
+      - name: Lint
+        run: source env.sh && make lint
+
+      - name: ISA simulator
+        run: source env.sh && make isa
+
+      - name: Unit tests
+        run: source env.sh && make units
+
+      - name: Core trace tests
+        run: source env.sh && make core
+
+      - name: Random programs and faults
+        run: source env.sh && MGPU_RANDOM_N=30 make random
+
+      - name: Formal
+        run: source env.sh && make formal
+
+      - name: Yosys area
+        run: source env.sh && make yosys
+
+      - name: Keep failing-seed records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seeds
+          path: results/**/seeds.csv
+
+  arch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Cache tools
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/tools
+          key: tools-${{ env.OSS_CAD_DATE }}-${{ env.GCC_VER }}
+      - name: Install tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $MGPU_TOOLS && cd $MGPU_TOOLS
+          wget -q https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD_DATE/$OSS_CAD_FILE
+          tar xzf $OSS_CAD_FILE && rm $OSS_CAD_FILE
+          wget -q https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$GCC_VER/xpack-riscv-none-elf-gcc-$GCC_VER-linux-x64.tar.gz
+          tar xzf xpack-riscv-none-elf-gcc-$GCC_VER-linux-x64.tar.gz && rm xpack-*.tar.gz
+      - name: Sail and riscv-arch-test
+        run: |
+          mkdir -p $MGPU_TOOLS/sail
+          curl -sL https://github.com/riscv/sail-riscv/releases/download/$SAIL_VER/sail-riscv-Linux-x86_64.tar.gz | tar xz -C $MGPU_TOOLS/sail --strip-components=1
+          git clone -q https://github.com/riscv/riscv-arch-test.git $MGPU_TOOLS/riscv-arch-test
+          git -C $MGPU_TOOLS/riscv-arch-test checkout -q $ACT_COMMIT
+          python3 -m venv ~/mgpu-venv
+          ~/mgpu-venv/bin/pip install -q "cocotb>=2.0,<3" numpy pytest pyelftools
+          cd $MGPU_TOOLS/riscv-arch-test
+          ~/mgpu-venv/bin/pip install -q -e ./framework -e ./generators/testgen -e ./generators/coverage
+          cd framework/src/act/data && gem install bundler && bundle install
+      - name: Build ACT ELFs
+        run: |
+          source env.sh
+          export PATH=$MGPU_TOOLS/sail/bin:$PATH VIRTUAL_ENV=$HOME/mgpu-venv
+          make arch-elfs ACT_DIR=$MGPU_TOOLS/riscv-arch-test
+      - name: Run ACT on RTL and ISA simulator
+        run: source env.sh && make arch

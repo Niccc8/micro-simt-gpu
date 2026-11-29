@@ -101,7 +101,8 @@ module mgpu_decode #(
           illegal_o = (funct3 != 3'b000);
         end
         OPC_BRANCH: begin
-          is_branch_o = 1'b1; imm_o = imm_b;
+          // The ALU subtracts rs2 from rs1 for the compare; imm_b goes to the target adder.
+          is_branch_o = 1'b1; imm_o = imm_b; alu_op_o = ALU_SUB; b_imm_o = 1'b0;
           illegal_o   = (funct3[2:1] == 2'b01);
         end
         OPC_LOAD: begin
