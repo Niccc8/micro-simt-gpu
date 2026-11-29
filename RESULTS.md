@@ -6,23 +6,40 @@ Source labels: **sim** = Verilator RTL simulation at the sim size, **synth** = Q
 
 ## Cycles per kernel (sim)
 
-| Kernel | v0 | v1 | Speedup vs v0 |
-|---|---|---|---|
-| alu_long | 364,243 | 92,243 | 3.95× |
-| alu_loop | 26,318 | 7,776 | 3.38× |
-| matadd_i | 30,965 | 28,873 | 1.07× |
-| matmul_i | 691,147 | 151,505 | 4.56× |
-| saxpy_i | 1,009,832 | 459,816 | 2.20× |
+| Kernel | v0 | v1 | v2 | Speedup vs v0 |
+|---|---|---|---|---|
+| alu_long | 364,243 | 92,243 | 92,416 | 3.94× |
+| alu_loop | 26,318 | 7,776 | 7,917 | 3.32× |
+| bitonic[ipdom] | — | — | 3,434,488 | — |
+| bitonic[minsp] | — | — | 3,434,876 | — |
+| mandelbrot_i[ipdom] | — | — | 625,150 | — |
+| mandelbrot_i[minsp] | — | — | 625,152 | — |
+| matadd_i | 30,965 | 28,873 | 29,131 | 1.06× |
+| matmul_i | 691,147 | 151,505 | 152,857 | 4.52× |
+| saxpy_i | 1,009,832 | 459,816 | 464,134 | 2.18× |
 
 ## Cycles per warp instruction and IPC (sim)
 
-| Kernel | v0 cyc/instr | v0 IPC | v1 cyc/instr | v1 IPC |
-|---|---|---|---|---|
-| alu_long | 4.029 | 0.2482 | 1.02 | 0.9805 |
-| alu_loop | 4.434 | 0.2255 | 1.305 | 0.7665 |
-| matadd_i | 21.151 | 0.0473 | 25.063 | 0.0399 |
-| matmul_i | 4.979 | 0.2008 | 21.919 | 0.0456 |
-| saxpy_i | 6.638 | 0.1506 | 24.947 | 0.0401 |
+| Kernel | v0 cyc/instr | v0 IPC | v1 cyc/instr | v1 IPC | v2 cyc/instr | v2 IPC |
+|---|---|---|---|---|---|---|
+| alu_long | 4.029 | 0.2482 | 1.02 | 0.9805 | 1.022 | 0.9786 |
+| alu_loop | 4.434 | 0.2255 | 1.305 | 0.7665 | 1.328 | 0.7528 |
+| bitonic[ipdom] | — | — | — | — | 13.061 | 0.0766 |
+| bitonic[minsp] | — | — | — | — | 13.262 | 0.0754 |
+| mandelbrot_i[ipdom] | — | — | — | — | 4.126 | 0.2424 |
+| mandelbrot_i[minsp] | — | — | — | — | 4.126 | 0.2424 |
+| matadd_i | 21.151 | 0.0473 | 25.063 | 0.0399 | 25.287 | 0.0395 |
+| matmul_i | 4.979 | 0.2008 | 21.919 | 0.0456 | 22.115 | 0.0452 |
+| saxpy_i | 6.638 | 0.1506 | 24.947 | 0.0401 | 25.181 | 0.0397 |
+
+## Divergence: SIMT efficiency by reconvergence scheme (sim)
+
+SIMT efficiency = active-lane sum / (8 × warp instructions).
+
+| Version | Kernel | MinSP-PC | IPDOM | MinSP-PC cycles | IPDOM cycles |
+|---|---|---|---|---|---|
+| v2 | bitonic | 0.8833 | 0.87 | 3,434,876 | 3,434,488 |
+| v2 | mandelbrot_i | 0.7878 | 0.7878 | 625,152 | 625,150 |
 
 ## Issue-slot breakdown (sim)
 
@@ -35,6 +52,15 @@ Each cycle either issues a warp instruction or has exactly one stall cause (SPEC
 | v1 | matadd_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 1456 |
 | v1 | matmul_i | 10.0 | 89.2 | 0.1 | 0.8 | 0.0 | 8176 |
 | v1 | saxpy_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 23296 |
+| v2 | alu_long | 97.9 | 2.0 | 0.0 | 0.0 | 0.0 | 66 |
+| v2 | alu_loop | 76.1 | 23.1 | 0.4 | 0.3 | 0.1 | 64 |
+| v2 | bitonic[ipdom] | 13.4 | 84.3 | 1.1 | 1.1 | 0.1 | 194358 |
+| v2 | bitonic[minsp] | 13.2 | 84.4 | 1.1 | 1.1 | 0.1 | 193927 |
+| v2 | mandelbrot_i[ipdom] | 27.2 | 57.4 | 14.5 | 0.6 | 0.3 | 18586 |
+| v2 | mandelbrot_i[minsp] | 27.2 | 57.4 | 14.5 | 0.6 | 0.3 | 18586 |
+| v2 | matadd_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.1 | 1456 |
+| v2 | matmul_i | 9.9 | 89.3 | 0.1 | 0.8 | 0.0 | 8176 |
+| v2 | saxpy_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.1 | 23296 |
 
 ## Area and timing (synth)
 
@@ -42,10 +68,27 @@ Each cycle either issues a warp instruction or has exactly one stall cause (SPEC
 |---|---|---|---|---|---|---|
 | v0 | 10443 | 2471 | 24 | 0 | 54.23 | 12787 |
 | v1 | 14473 | 5688 | 24 | 64 | 59.82 | 20428 |
+| v2 | 17004 | 6876 | 24 | 64 | 60.94 | 25059 |
+| v2 (ipdom) | 18453 | 8133 | 27 | 64 | 53.69 | — |
 
-## Board runs
+## Board runs (board)
 
-No board runs are recorded yet.
+| Version | Kernel | Cycles | Time (µs) | Status |
+|---|---|---|---|---|
+| v1 | alu_long | 92264 | 1845.3 | 2 |
+| v1 | alu_loop | 7774 | 155.5 | 2 |
+| v1 | matadd_i | 28864 | 577.3 | 2 |
+| v1 | matmul_i | 151532 | 3030.6 | 2 |
+| v1 | saxpy_i | 459797 | 9195.9 | 2 |
+| v2 | alu_long | 92410 | 1848.2 | 2 |
+| v2 | alu_loop | 7938 | 158.8 | 2 |
+| v2 | bitonic[ipdom] | 3433988 | 68679.8 | 2 |
+| v2 | bitonic[minsp] | 3434883 | 68697.7 | 2 |
+| v2 | mandelbrot_i[ipdom] | 625034 | 12500.7 | 2 |
+| v2 | mandelbrot_i[minsp] | 625201 | 12504.0 | 2 |
+| v2 | matadd_i | 29055 | 581.1 | 2 |
+| v2 | matmul_i | 152890 | 3057.8 | 2 |
+| v2 | saxpy_i | 464112 | 9282.2 | 2 |
 
 ## Plots
 
