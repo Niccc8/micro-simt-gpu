@@ -1,0 +1,21 @@
+# build outputs
+build/
+sim_build/
+obj_dir/
+__pycache__/
+*.pyc
+*.vcd
+*.fst
+results.xml
+.pytest_cache/
+# Quartus outputs
+fpga/de10lite/db/
+fpga/de10lite/incremental_db/
+fpga/de10lite/output_files/
+fpga/de10lite/*.qws
+fpga/de10lite/*.rpt
+# formal
+formal/*/
+!formal/*.sby
+# kernels
+sw/build/

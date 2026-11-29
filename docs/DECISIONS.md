@@ -1,0 +1,205 @@
+# MGPU design decisions
+
+One entry per decision. Each entry gives the context, the options, the choice, and the reason.
+"User" means the project owner decided it (board, ISA or scope change).
+Sources are listed at the end with the date they were read.
+
+---
+
+### D-01 Project name
+- **Context:** The original spec says "MGPU-1".
+- **Choice:** The project name is **MGPU**. Versions are v0–v6.
+- **Reason:** Owner instruction.
+
+### D-02 HDL conventions
+- **Context:** The spec requires Verilog-2005. The lowRISC guide [S7] is written for SystemVerilog.
+- **Options:** (a) plain spec rules only; (b) lowRISC naming adapted to Verilog-2005.
+- **Choice:** (b).
+  - `default_nettype none` in every file; `default_nettype wire` at the end, so vendor IP still compiles.
+  - lower_snake_case names. Suffixes: `_i`/`_o` ports, `_q`/`_d` flop output/next state, `_n` active low (`rst_ni`).
+  - Clock `clk_i`; other clocks start with `clk_` (for example `clk_pix_i`).
+  - Tunable `parameter`s are UpperCamelCase. Constants in `rtl/common/mgpu_defs.vh` are ALL_CAPS `localparam`s.
+  - `always @(posedge clk_i or negedge rst_ni)` with `<=` only. `always @(*)` with `=` only. Every `case` has a `default`.
+  - Named generate blocks, no `generate`/`endgenerate` keywords. Named port connections only.
+  - Explicit literal widths. No `X` literals in RTL. 2-space indent, 100 columns.
+- **Reason:** Consistent names make flattened buses readable and match industry practice.
+
+### D-03 Host link (user)
+- **Context:** The DE10-Lite has no USB-serial bridge. The USB port is an FT245 + MAX II USB Blaster [S11, S12].
+- **Options:** (a) JTAG UART over the USB Blaster; (b) external USB-UART adapter on GPIO; (c) both.
+- **Choice:** (a). The RTL host interface is a byte-stream protocol (`rtl/soc/host_if.v`). The board top level connects it to `alt_jtag_atlantic`. Simulation connects it to a cocotb driver. The Python host uses `intel-jtag-uart` [S13].
+- **Reason:** No extra hardware. A GPIO UART can be added behind the same byte stream.
+
+### D-04 Toolchain and versions
+- **Choice:**
+  - Verilator 5.055, Yosys 0.71, SymbiYosys, cocotb 2.1 (OSS CAD Suite 2026-11-29), in WSL Ubuntu 24.04.
+  - RISC-V GCC 15.2.0 (xPack). Quartus Prime Lite 25.1std on Windows. Sail RISC-V 0.16 for arch-test references.
+  - Every results row records the tool versions.
+- **Reason:** The spec asks for Verilator 5.036+ and cocotb 2.x. These are the current releases.
+
+### D-05 SDRAM clocking, timing and peak
+- **Context:** The schematic shows a 32M×16 SDRAM with no speed suffix [S12]. The spec does not define "SDRAM peak".
+- **Options:** (a) SDRAM on the core clock; (b) SDRAM at 2× the core clock with a clock-domain crossing.
+- **Choice:** (a) for v0–v5. v6 may revisit.
+  - `DRAM_CLK` is a PLL output, phase-shifted against the core clock.
+  - Timing parameters use the IS42S16320D -7 grade [S10] in nanoseconds and are rounded up to whole cycles.
+  - Burst length 8 (16 bytes = one L1 line). Open-row policy. The controller accepts the next request while a burst runs.
+  - **Peak = 2 bytes × f_core** (100 MB/s at 50 MHz). Bandwidth runs disable VGA scan-out unless stated.
+- **Reason:** One clock domain removes a CDC from the core memory path. CL=2 is legal up to 133 MHz for the -7 grade.
+
+### D-06 Reset
+- **Choice:** Active-low asynchronous `rst_ni`, as lowRISC requires [S7]. A 2-flop synchronizer releases reset synchronously. Only control state has a reset; datapath registers and RAMs do not.
+- **Reason:** Fewer reset nets help routing and Fmax on MAX 10.
+
+### D-07 Register file
+- **Context:** Per lane: 8 warps × 32 registers × 32 bits = 8 Kbit, which fits one M9K configured as 256×32.
+- **Choice:** One M9K per lane per copy. Two copies give two read ports (16 M9K total). Writes go to both copies.
+- **Reason:** As in the spec. The cost is confirmed by the M9K geometry [S9].
+
+### D-08 Divergence priority: MinSP-PC (user)
+- **Context:** Pure min-PC is inefficient when a function sits above its call site. MinSP-PC gives priority to the deepest call level, then the minimum PC [S3, S4]. MinSP-PC reaches 91 % SIMT efficiency against 92 % for an IPDOM stack [S5]. MinSP-PC can livelock on intra-warp spin locks [S6].
+- **Options:** (a) min PC; (b) min SP then min PC (32-bit SP compare); (c) call-depth counter then min PC.
+- **Choice:** (c). Each thread has a 4-bit depth counter. `jal`/`jalr` with `rd` ∈ {x1, x5} increments it. `jalr` with `rs1` ∈ {x1, x5} and `rd` = x0 decrements it (the RISC-V return-address hints). Key = {15 − depth, pc}; the smallest key issues.
+- **Reason:** Same ordering as MinSP-PC for normal code, with a 15-bit compare instead of a 32-bit one. Spin locks inside a warp are out of scope, as with IPDOM.
+
+### D-09 Scheduling one cycle ahead
+- **Context:** Picking a warp, muxing its PC and driving the M9K address in one cycle is a long path.
+- **Choice:** The scheduler registers its pick one cycle before fetch. Each warp stores its next PC and mask in registers. Writeback computes the next min-key PC and mask (v2 onwards).
+- **Reason:** Takes the 8-way arbiter and the min tree off the fetch path [spec risk register: "keep the min-PC tree shallow"].
+
+### D-10 Hazards
+- **Choice:** v0: one warp instruction at a time. v1–v3: one instruction in flight per warp (barrel rule); a warp is not ready until its last instruction writes back. v4: a per-warp register scoreboard allows several instructions in flight.
+- **Reason:** The barrel rule removes forwarding and branch prediction. It is correct for any number of ready warps, unlike the spec's claim.
+
+### D-11 One register-file write port
+- **Context:** M9K has one write port (audit E1).
+- **Choice:** One write per lane per cycle. Fixed-latency results own their writeback slot (reserved at issue). Variable-latency results (loads, divide, AMO) wait in a small queue and use free slots.
+- **Reason:** Smallest correct design. The stall cost is measured as a stall cause.
+
+### D-12 Third source operand for R4 FP instructions
+- **Options:** (a) third RF copy (+8 M9K); (b) read rs3 in a second cycle.
+- **Choice:** (b). FP is half rate, so the second issue cycle is free.
+- **Reason:** No extra M9K. No loss of peak FP throughput.
+
+### D-13 Address map
+- **Choice:**
+
+| Region | Base | Size | Notes |
+|---|---|---|---|
+| IMEM | 0x0000_0000 | 8 KB | Fetch only. Host writes it. Data access faults. |
+| SHARED | 0x1000_0000 | 16 KB | Per core, per resident block. v3 onwards. |
+| LOCAL | 0x2000_0000 | 256 B × threads | Per-thread stacks, interleaved from v3 (D-23). Backed by SDRAM. |
+| GLOBAL | 0x8000_0000 | 64 MB | SDRAM. Kernel data, arguments, framebuffers. |
+
+  Any other address faults. Accesses are little-endian.
+- **Reason:** Distinct top nibbles make region decode a 4-bit compare.
+
+### D-14 CSRs and custom instructions
+- **Choice:** Read-only CSRs in the custom user range 0xCC0–0xCFF [RISC-V privileged spec]:
+  0xCC0 `tid`, 0xCC1 `bid`, 0xCC2 `bdim`, 0xCC3 `gdim`, 0xCC4 `argp`, 0xCC5 `lane`, 0xCC6 `warp`, 0xCC7 `core`.
+  Custom-0 (opcode 0x0B), R-type, funct7 = 0: funct3 = 0 `exit`, funct3 = 1 `bar`. Other encodings are illegal.
+  `fcsr`/`frm`/`fflags` (0x001–0x003) exist from v5. Writes to read-only CSRs are illegal. Zicntr is not implemented.
+- **Reason:** Vortex adds six instructions because RISC-V has too few free registers for its divergence stack [S2]. MGPU needs only two because divergence is implicit (min-PC).
+
+### D-15 Atomics: Zaamo on shared memory (user)
+- **Choice:** `-march=rv32im_zicsr_zaamo_zfinx -mabi=ilp32`. All Zaamo `.w` AMOs are supported on SHARED only. An AMO elsewhere faults. LR/SC are illegal. The `aq`/`rl` bits are accepted and have no extra effect (the core is in order per warp). Histogram uses two passes (per-block bins, then a merge kernel).
+- **Reason:** Matches the hardware exactly. GCC 15.2 emits `amoadd.w` and turns CAS into a library call that does not link.
+
+### D-16 Exceptions (user)
+- **Choice:** Illegal instruction, misaligned fetch/load/store, access fault, `ecall`, `ebreak`, and (v0 only) divergence abort the kernel. The core latches the first cause, PC and thread slot. The host reads them. The ISA simulator has the same rule.
+- **Reason:** There is no OS or trap handler. A hard stop with a precise report is the fastest way to debug.
+
+### D-17 FP conformance (v5)
+- **Choice:** Full Zfinx single precision: all five static rounding modes plus dynamic. Per-thread `fflags` (5 bits × 64 threads). Subnormal inputs and outputs. Tininess after rounding. Canonical NaN 0x7FC00000. Reference: SoftFloat 3e RISCV specialization; vectors from TestFloat 3e [S8].
+- **Reason:** riscv-arch-test checks all modes and flags. Per-thread flags are the conformant choice and cost about 320 flip-flops.
+
+### D-18 Launch state
+- **Choice:** At launch, hardware writes zero to all 32 registers of every resident thread (256 cycles per lane bank, in parallel). crt0 reads `argp` into `a0` and computes `sp` from `tid`, then calls the kernel and runs `exit`.
+- **Reason:** Deterministic state makes RTL and ISA simulator traces match even if code reads an unwritten register.
+
+### D-19 Barrier and exit semantics
+- **Choice:** `bar` blocks the issuing warp until every warp of the block with live threads has reached a `bar`. Exited threads do not count. A warp whose live threads are not all at the same `bar` is a program error; behavior is undefined (as in CUDA). A warp ends when all its threads run `exit`. A block ends when all its warps end.
+- **Reason:** Standard GPU semantics; simple counter hardware.
+
+### D-20 Memory consistency
+- **Choice:** L1 is write-through, no-write-allocate, with update on a write hit. L1 is invalidated at launch and by `fence`. `fence` also waits until all stores of the warp are accepted by SDRAM. There is no coherence between cores inside a kernel.
+- **Reason:** Matches CUDA's weak model and Vortex's flush-based model [S2].
+
+### D-21 Shared memory banks
+- **Choice:** 8 banks of 4 bytes, `bank = addr[4:2]`. Lanes that read the same word in one access get a broadcast (no conflict). Different words in one bank serialize, one cycle each, counted as conflicts. AMOs to the same address serialize.
+- **Reason:** Matches the CUDA model the benchmarks assume.
+
+### D-22 IPDOM reconvergence table (v2)
+- **Options:** (a) add split/join instructions (Vortex [S2]); (b) side RAM indexed by branch PC.
+- **Choice:** (b). The ELF post-pass computes the immediate post-dominator of each conditional branch. The host loads an 11-bit reconvergence PC per instruction slot (2048 × 11 bits, 3 M9K).
+- **Reason:** No ISA change, so the same binary runs on both schemes. That makes the min-PC vs IPDOM comparison fair.
+
+### D-23 Interleaved per-thread stacks (v3)
+- **Context:** Contiguous stacks never coalesce (audit R1). CUDA local memory places consecutive 32-bit words at consecutive thread IDs [S14].
+- **Choice:** In the LOCAL window, virtual address `t × S + o` maps to physical `LOCAL_PHYS + ((o >> 2) × T + t) × 4 + (o & 3)`, with S = stack bytes and T = resident threads. The ISA simulator applies the same map.
+- **Reason:** Same-offset stack accesses across a warp then fall in one or two lines. The map is a bijection, so software is unaffected.
+
+### D-24 Verification flow
+- **Context:** Ibex cross-checks retired instructions from its RVFI port against Spike [S15]. ACT 4.0 replaced RISCOF with self-checking tests whose expected values come from Sail [S16].
+- **Choice:**
+  1. Unit tests: cocotb + Verilator. The seed comes from `MGPU_SEED` or the clock; it is printed and written to `results/`.
+  2. Trace comparison: the RTL has a `` `ifdef MGPU_TRACE `` retire port (warp, mask, PC, rd, per-lane write data, store address/data). Python compares per thread, in program order, against the ISA simulator. AMO return values are checked through the final memory image.
+  3. riscv-arch-test (ACT 4) self-checking tests run on every resident thread.
+  4. SymbiYosys immediate assertions (D-29).
+  5. `verilator --lint-only -Wall` with zero warnings.
+- **Reason:** Each level catches a different class of bug. The order goes from cheap to expensive.
+
+### D-25 Performance counters
+- **Choice:** 40-bit counters: cycles, warp-instructions issued, active-lane sum, stall cycles by cause (scoreboard, memory, barrier, fetch, no ready warp, writeback port), L1 hits/misses, coalesced transactions, bank conflicts, DRAM bytes read/written. Each idle cycle has exactly one cause; the priority order is fixed in SPEC §8.
+- **Reason:** 32 bits overflow in seconds (audit G13). One cause per cycle makes the stall breakdown sum to 100 %.
+
+### D-26 v0 scope
+- **Choice:** RV32I + Zicsr reads of the MGPU CSRs + `exit`. No M (libgcc `__mulsi3`). Divergent branches abort (`DIVERGENCE`). Loads and stores go lane by lane to SDRAM, uncached. Integer SAXPY and integer matmul are the gate kernels.
+- **Reason:** The spec's v0 row, made consistent (audit E7, G9).
+
+### D-27 FP throughput plan (v5)
+- **Choice:** 4 FMA units shared by lane pairs. The tiled SGEMM uses a 4-output register micro-tile. v5 measures whether the FMA mantissa product can reuse the RV32M DSP blocks.
+- **Reason:** Audit E9 and W3.
+
+### D-28 Benchmark sizes and result labels
+- **Choice:** Each kernel has a sim size (RTL simulation in minutes) and a board size (spec table). Every number has a source label: `sim`, `synth`, `board`, or `estimate`.
+- **Reason:** Owner rule: never invent a number.
+
+### D-29 Formal method
+- **Choice:** SymbiYosys `prove` (k-induction) where the property is inductive. Otherwise `bmc` with a recorded depth.
+- **Reason:** An inductive proof covers all depths.
+
+### D-30 References and baselines
+- **Choice:** NumPy is the numeric reference (user). CUDA is optional. Vortex numbers come from its Table 3 without a family claim [S2]. tiny-gpu facts are dated 2026-11-29 [S1]. Tang Primer 20K: Yosys `synth_gowin` area only (user).
+
+### D-31 Continuous integration
+- **Choice:** GitHub Actions on every push: install OSS CAD Suite and xPack GCC at pinned versions; run lint, unit tests, ISA-simulator tests, core trace tests, arch tests, formal, and Yosys synthesis. Quartus runs locally; its reports are committed under `results/`.
+- **Reason:** Quartus is too large for a CI runner (audit G15).
+
+### D-32 Versioning of the RTL
+- **Choice:** Each version is a git tag. Feature parameters (`NumWarps`, `NumLanes`, and later feature switches) stay in `rtl/soc/mgpu_cfg.vh`, so experiments such as IPC vs warps run from one tag.
+- **Reason:** The spec asks for "a Git tag plus a config flag".
+
+---
+
+## Sources (read 2026-11-29)
+
+- [S1] tiny-gpu README — https://github.com/adam-maj/tiny-gpu
+- [S2] Tine et al., "Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics", MICRO 2021, Tables 3–4, §3.2, §4.1 — https://arxiv.org/abs/2110.10857
+- [S3] Collange, "Stack-less SIMT reconvergence at low cost", 2011 — https://hal.science/hal-00622654
+- [S4] Collange, "Simty: generalized SIMT execution on RISC-V", CARRV 2017 — https://carrv.github.io/2017/papers/collange-simty-carrv2017.pdf
+- [S5] Khairy et al., "SIMR: Single Instruction Multiple Request Processing" — https://mkhairy.github.io/Docs/SIMR.pdf
+- [S6] Kalathingal et al., "SIMT-X", TACO 2020 — https://inria.hal.science/hal-02542333v1/file/Tino_SIMT-X_TACO20.pdf
+- [S7] lowRISC Verilog Coding Style Guide — https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md
+- [S8] Berkeley HardFloat Release 1 (Verilog) and TestFloat — https://jhauser.us/arithmetic/HardFloat-1/doc/HardFloat-Verilog.html
+- [S9] Intel MAX 10 Device Overview (10M50: 1,638 Kb M9K, 144 multipliers, 4 PLLs) — https://www.intel.com/content/www/us/en/docs/programmable/683658/current/device-maximum-resources.html
+- [S10] ISSI IS42S16320D datasheet — https://faculty-web.msoe.edu/johnsontimoj/Common/FILES/IS42S16320D.pdf
+- [S11] Intel community: "DE10 lite programmer hardware ... has only JTAG functionality" — https://community.altera.com/discussions/fpga-device/de10-communication-with-windows-pc/310955
+- [S12] Terasic DE10-Lite schematic rev B1, sheets 2, 7, 12 — https://mil.ufl.edu/3701/docs/DE10/DE10-Lite_Schematic.pdf
+- [S13] T. Verbeure, "Write Your Own C and Python Clients for Intel JTAG UART" — https://tomverbeure.github.io/2021/05/08/Write-Your-Own-C-and-Python-Clients-for-Intel-JTAG-UART-with-libjtag_atlantic.html
+- [S14] NVIDIA Nsight: local memory statistics — https://docs.nvidia.com/gameworks/content/developertools/desktop/analysis/report/cudaexperiments/kernellevel/memorystatisticslocal.htm
+- [S15] Ibex verification and co-simulation — https://ibex-core.readthedocs.io/en/latest/03_reference/verification.html
+- [S16] riscv-arch-test CHANGELOG (ACT 4.0, 4.1) — https://github.com/riscv/riscv-arch-test/blob/main/CHANGELOG.md
+- [S17] Sail RISC-V release 0.16 — https://github.com/riscv/sail-riscv/releases/tag/0.16
+
+NyuziProcessor was searched for its co-simulation method; no primary page was readable from this environment, so it changed no decision.
