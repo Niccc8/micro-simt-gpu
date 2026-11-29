@@ -1,0 +1,4 @@
+date,git,version,verilator,cocotb,gcc,yosys,quartus,tool,top,device,config,le,registers,memory_bits,m9k,mult9,fmax_mhz,lut_yosys,dff_yosys,source
+2026-11-29T22:37:37,6cdd418-dirty,v1,5.055 devel,2.1.0,15.2.0,0.71+140,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,quartus,de10lite_top,10M50DAF484C7G,warps=8 lanes=8 imem=8KB,14473,5688,196608,24,64,59.82,,,synth
+2026-11-29T22:37:53,6cdd418-dirty,v1,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_top,generic LUT4,warps=8 lanes=8,,,,,,,20428,5556,synth
+2026-11-29T22:38:02,6cdd418-dirty,v1,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_core,generic LUT4,warps=8 lanes=8,,,,,,,15842,4232,synth

@@ -3,3 +3,4 @@ date,git,version,verilator,cocotb,gcc,yosys,seed,config,kernel,size,bdim,gdim,cy
 2026-11-29T21:34:42,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,matmul_i,"{""n"": 16}",64,4,691147,138808,1110464,135903,147456,4096,4.979,0.2008,1.0,13822.9,sim
 2026-11-29T21:34:43,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,matadd_i,"{""n"": 256}",64,4,30965,1464,11712,25097,24576,4096,21.151,0.0473,1.0,619.3,sim
 2026-11-29T21:34:44,d50aed2,v0,5.055 devel,2.1.0,15.2.0,0.71+140,102179921,warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz,alu_loop,"{""iters"": 64}",64,1,26318,5936,47488,2571,2048,1024,4.434,0.2255,1.0,526.4,sim
+2026-11-29T22:01:14,2e4d81c,v0,,,,,,baseline run from tag,alu_long,"{""iters"": 1024}",64,1,364243,90416,723328,2576,2048,1024,4.029,0.2482,1.0,7284.9,sim

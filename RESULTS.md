@@ -6,27 +6,42 @@ Source labels: **sim** = Verilator RTL simulation at the sim size, **synth** = Q
 
 ## Cycles per kernel (sim)
 
-| Kernel | v0 | Speedup vs v0 |
-|---|---|---|
-| alu_loop | 26,318 | 1.00× |
-| matadd_i | 30,965 | 1.00× |
-| matmul_i | 691,147 | 1.00× |
-| saxpy_i | 1,009,832 | 1.00× |
+| Kernel | v0 | v1 | Speedup vs v0 |
+|---|---|---|---|
+| alu_long | 364,243 | 92,243 | 3.95× |
+| alu_loop | 26,318 | 7,776 | 3.38× |
+| matadd_i | 30,965 | 28,873 | 1.07× |
+| matmul_i | 691,147 | 151,505 | 4.56× |
+| saxpy_i | 1,009,832 | 459,816 | 2.20× |
 
 ## Cycles per warp instruction and IPC (sim)
 
-| Kernel | v0 cyc/instr | v0 IPC |
-|---|---|---|
-| alu_loop | 4.434 | 0.2255 |
-| matadd_i | 21.151 | 0.0473 |
-| matmul_i | 4.979 | 0.2008 |
-| saxpy_i | 6.638 | 0.1506 |
+| Kernel | v0 cyc/instr | v0 IPC | v1 cyc/instr | v1 IPC |
+|---|---|---|---|---|
+| alu_long | 4.029 | 0.2482 | 1.02 | 0.9805 |
+| alu_loop | 4.434 | 0.2255 | 1.305 | 0.7665 |
+| matadd_i | 21.151 | 0.0473 | 25.063 | 0.0399 |
+| matmul_i | 4.979 | 0.2008 | 21.919 | 0.0456 |
+| saxpy_i | 6.638 | 0.1506 | 24.947 | 0.0401 |
+
+## Issue-slot breakdown (sim)
+
+Each cycle either issues a warp instruction or has exactly one stall cause (SPEC §8). Values are % of cycles.
+
+| Version | Kernel | issue | mem | dep | wb | idle | replays |
+|---|---|---|---|---|---|---|---|
+| v1 | alu_long | 98.1 | 1.8 | 0.0 | 0.0 | 0.0 | 71 |
+| v1 | alu_loop | 77.6 | 21.8 | 0.3 | 0.3 | 0.0 | 74 |
+| v1 | matadd_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 1456 |
+| v1 | matmul_i | 10.0 | 89.2 | 0.1 | 0.8 | 0.0 | 8176 |
+| v1 | saxpy_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 23296 |
 
 ## Area and timing (synth)
 
 | Version | LEs | Registers | M9K | 9-bit multipliers | Fmax (MHz) | Yosys LUT4 (top) |
 |---|---|---|---|---|---|---|
 | v0 | 10443 | 2471 | 24 | 0 | 54.23 | 12787 |
+| v1 | 14473 | 5688 | 24 | 64 | 59.82 | 20428 |
 
 ## Board runs
 
