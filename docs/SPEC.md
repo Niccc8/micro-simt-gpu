@@ -61,6 +61,7 @@ MGPU must beat: (1) tiny-gpu ported to the DE10-Lite, in cycles at a stated LE c
 | 0xCC5 | `lane` | lane number (0–7) |
 | 0xCC6 | `warp` | warp number in the core (0–7) |
 | 0xCC7 | `core` | core number |
+| 0xCC8 | `sp0` | initial stack pointer of this thread **[Δ D-18a]** |
 
 Indices are 1-D (user decision). mgpu.h gives 2-D helpers for power-of-two shapes.
 
@@ -83,7 +84,8 @@ The core latches the first cause, PC and thread slot. The host reads them from t
 | GLOBAL | 0x8000_0000 | 64 MB | SDRAM |
 
 ### 4.5 Programming model **[Δ D-18, G4]**
-- At launch, hardware clears all registers. crt0 sets `a0 = argp` and `sp = LOCAL + (slot + 1) × 256`, calls the kernel, then runs `exit`.
+- crt0 sets `sp = sp0`, `a0 = argp`, clears s0–s11, calls the kernel, then runs `exit` **[Δ D-18 revised]**.
+- GLOBAL bytes 0x83F0_0000–0x83FF_FFFF back the LOCAL window. Kernels use GLOBAL below 0x83F0_0000.
 - `slot = core × 64 + warp × 8 + lane`.
 - mgpu.h gives `tid()`, `bid()`, `bdim()`, `gdim()`, `barrier()`, `__shared__` and `MGPU_KERNEL`.
 

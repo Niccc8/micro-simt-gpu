@@ -1,0 +1,43 @@
+"""Compare two retire traces per thread, in program order (docs/DECISIONS.md D-24).
+
+A trace line is "bid tid pc rd wdata saddr ssize sdata". Lines from different threads may
+interleave in any order; lines of one thread must match one for one.
+"""
+from __future__ import annotations
+
+import sys
+from collections import defaultdict
+
+
+def by_thread(lines):
+    out = defaultdict(list)
+    for ln in lines:
+        ln = ln.strip()
+        if ln:
+            f = ln.split()
+            out[(int(f[0]), int(f[1]))].append(ln)
+    return out
+
+
+def compare(ref_lines, dut_lines, max_report: int = 5) -> list[str]:
+    """Return mismatch descriptions (empty when the traces agree)."""
+    ref, dut = by_thread(ref_lines), by_thread(dut_lines)
+    errors = []
+    for key in sorted(set(ref) | set(dut)):
+        r, d = ref.get(key, []), dut.get(key, [])
+        for i in range(max(len(r), len(d))):
+            rl = r[i] if i < len(r) else "<missing>"
+            dl = d[i] if i < len(d) else "<missing>"
+            if rl != dl:
+                errors.append(f"bid {key[0]} tid {key[1]} instr #{i}:\n  ref {rl}\n  dut {dl}")
+                break
+        if len(errors) >= max_report:
+            break
+    return errors
+
+
+if __name__ == "__main__":
+    with open(sys.argv[1]) as a, open(sys.argv[2]) as b:
+        errs = compare(a, b)
+    print("\n".join(errs) if errs else "traces match")
+    sys.exit(1 if errs else 0)

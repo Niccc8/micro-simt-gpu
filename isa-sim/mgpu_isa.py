@@ -1,0 +1,394 @@
+"""MGPU ISA simulator: the golden model for RTL trace comparison.
+
+The simulator executes the MGPU ISA (docs/SPEC.md section 4) warp by warp, with no timing.
+It follows the same rules as the RTL where the rules are visible in a trace:
+  - Warp order: round-robin, one warp instruction per pick (v0).
+  - Fault priority: illegal, ecall/ebreak, memory (lowest lane; misaligned first),
+    divergence, fetch fault on the next PC.
+  - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
+  - Trace line per active lane: "bid tid pc rd wdata saddr ssize sdata".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MASK = 0xFFFF_FFFF
+IMEM_WORDS = 2048
+SDRAM_BYTES = 64 << 20
+LOCAL_BASE = 0x2000_0000
+LOCAL_PHYS = 0x03F0_0000
+GLOBAL_BASE = 0x8000_0000
+
+CSR_TID, CSR_BID, CSR_BDIM, CSR_GDIM, CSR_ARGP = 0xCC0, 0xCC1, 0xCC2, 0xCC3, 0xCC4
+CSR_LANE, CSR_WARP, CSR_CORE, CSR_SP0 = 0xCC5, 0xCC6, 0xCC7, 0xCC8
+
+FETCH_MISALIGNED, FETCH_ACCESS, ILLEGAL, BREAKPOINT = 0, 1, 2, 3
+LOAD_MISALIGNED, LOAD_ACCESS, STORE_MISALIGNED, STORE_ACCESS = 4, 5, 6, 7
+ECALL, DIVERGENCE, CONFIG = 8, 24, 31
+
+
+class Fault(Exception):
+    """A kernel abort, with the same fields as the RTL fault registers."""
+
+    def __init__(self, cause: int, pc: int = 0, bid: int = 0, warp: int = 0, lane: int = 0):
+        super().__init__(f"fault cause={cause} pc={pc:#x} bid={bid} warp={warp} lane={lane}")
+        self.cause, self.pc, self.bid, self.warp, self.lane = cause, pc, bid, warp, lane
+
+
+@dataclass
+class Config:
+    version: int = 0
+    num_warps: int = 8
+    num_lanes: int = 8
+    stack_bytes: int = 256
+    core_id: int = 0
+
+    @property
+    def has_m(self) -> bool:
+        return self.version >= 1
+
+    @property
+    def local_bytes(self) -> int:
+        return self.num_warps * self.num_lanes * self.stack_bytes
+
+
+@dataclass
+class Stats:
+    issued: int = 0      # warp instructions
+    lanes: int = 0       # sum of active lanes
+    blocks: int = 0
+    by_class: dict = field(default_factory=dict)
+
+
+def sext(value: int, bits: int) -> int:
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
+
+
+def s32(value: int) -> int:
+    return sext(value, 32)
+
+
+def translate(cfg: Config, addr: int) -> int | None:
+    """Virtual address to SDRAM byte address, or None for an access fault."""
+    if addr >> 26 == 0b100000 and (addr & 0x3FF_FFFF) < LOCAL_PHYS:
+        return addr & 0x3FF_FFFF
+    if addr >> 28 == 0x2 and (addr & 0x0FFF_FFFF) < cfg.local_bytes:
+        return LOCAL_PHYS + (addr & 0x0FFF_FFFF)
+    return None
+
+
+class Decoded:
+    """Fields of one instruction. Built once per IMEM word and cached."""
+
+    __slots__ = ("word", "opc", "rd", "rs1", "rs2", "f3", "f7", "imm", "kind", "illegal",
+                 "csr")
+
+    def __init__(self, word: int, cfg: Config):
+        self.word = word
+        self.opc = (word >> 2) & 0x1F
+        self.rd = (word >> 7) & 31
+        self.f3 = (word >> 12) & 7
+        self.rs1 = (word >> 15) & 31
+        self.rs2 = (word >> 20) & 31
+        self.f7 = word >> 25
+        self.csr = word >> 20
+        self.imm = 0
+        self.kind = "illegal"
+        self.illegal = True
+        self._decode(cfg)
+
+    def _decode(self, cfg: Config) -> None:
+        w, f3, f7 = self.word, self.f3, self.f7
+        imm_i = sext(w >> 20, 12)
+        if w & 3 != 3:
+            return
+        ok = False
+        opc = self.opc
+        if opc == 0b01101:                                   # LUI
+            self.kind, self.imm, ok = "lui", w & 0xFFFF_F000, True
+        elif opc == 0b00101:                                 # AUIPC
+            self.kind, self.imm, ok = "auipc", w & 0xFFFF_F000, True
+        elif opc == 0b11011:                                 # JAL
+            imm = ((w >> 31) << 20) | (((w >> 12) & 0xFF) << 12) | (((w >> 20) & 1) << 11) \
+                | (((w >> 21) & 0x3FF) << 1)
+            self.kind, self.imm, ok = "jal", sext(imm, 21), True
+        elif opc == 0b11001:                                 # JALR
+            self.kind, self.imm, ok = "jalr", imm_i, f3 == 0
+        elif opc == 0b11000:                                 # BRANCH
+            imm = ((w >> 31) << 12) | (((w >> 7) & 1) << 11) | (((w >> 25) & 0x3F) << 5) \
+                | (((w >> 8) & 0xF) << 1)
+            self.kind, self.imm, ok = "branch", sext(imm, 13), f3 not in (2, 3)
+        elif opc == 0b00000:                                 # LOAD
+            self.kind, self.imm, ok = "load", imm_i, f3 in (0, 1, 2, 4, 5)
+        elif opc == 0b01000:                                 # STORE
+            imm = ((w >> 25) << 5) | ((w >> 7) & 31)
+            self.kind, self.imm, ok = "store", sext(imm, 12), f3 in (0, 1, 2)
+        elif opc == 0b00100:                                 # OP-IMM
+            self.kind, self.imm = "opimm", imm_i
+            ok = (f7 == 0) if f3 == 1 else (f7 in (0, 0x20)) if f3 == 5 else True
+        elif opc == 0b01100:                                 # OP
+            self.kind = "op"
+            ok = f7 == 0 or (f7 == 0x20 and f3 in (0, 5)) or (f7 == 1 and cfg.has_m)
+        elif opc == 0b00011:                                 # MISC-MEM
+            self.kind, ok = "fence", f3 in (0, 1)
+        elif opc == 0b11100:                                 # SYSTEM
+            if f3 == 0:
+                if w == 0x0000_0073:
+                    self.kind, ok = "ecall", True
+                elif w == 0x0010_0073:
+                    self.kind, ok = "ebreak", True
+            else:
+                self.kind = "csr"
+                ok = bool(f3 & 2) and self.rs1 == 0 and CSR_TID <= self.csr <= CSR_SP0
+        elif opc == 0b00010:                                 # custom-0
+            fields_zero = f7 == 0 and self.rd == 0 and self.rs1 == 0 and self.rs2 == 0
+            if f3 == 0 and fields_zero:
+                self.kind, ok = "exit", True
+        self.illegal = not ok
+        if not ok:
+            self.kind = "illegal"
+
+
+def alu(op_f3: int, alt: bool, a: int, b: int) -> int:
+    """RV32I ALU. alt = funct7[5] for SUB/SRA."""
+    if op_f3 == 0:
+        return (a - b) & MASK if alt else (a + b) & MASK
+    if op_f3 == 1:
+        return (a << (b & 31)) & MASK
+    if op_f3 == 2:
+        return int(s32(a) < s32(b))
+    if op_f3 == 3:
+        return int(a < b)
+    if op_f3 == 4:
+        return a ^ b
+    if op_f3 == 5:
+        return (s32(a) >> (b & 31)) & MASK if alt else a >> (b & 31)
+    if op_f3 == 6:
+        return a | b
+    return a & b
+
+
+def mul_div(f3: int, a: int, b: int) -> int:
+    """RV32M. Division by zero and overflow follow the RISC-V rules."""
+    sa, sb = s32(a), s32(b)
+    if f3 == 0:
+        return (a * b) & MASK
+    if f3 == 1:
+        return ((sa * sb) >> 32) & MASK
+    if f3 == 2:
+        return ((sa * b) >> 32) & MASK
+    if f3 == 3:
+        return ((a * b) >> 32) & MASK
+    if f3 == 4:   # div
+        if b == 0:
+            return MASK
+        if sa == -(1 << 31) and sb == -1:
+            return a
+        q = abs(sa) // abs(sb)
+        return (-q if (sa < 0) != (sb < 0) else q) & MASK
+    if f3 == 5:   # divu
+        return MASK if b == 0 else a // b
+    if f3 == 6:   # rem
+        if b == 0:
+            return a
+        if sa == -(1 << 31) and sb == -1:
+            return 0
+        r = abs(sa) % abs(sb)
+        return (-r if sa < 0 else r) & MASK
+    return a if b == 0 else a % b   # remu
+
+
+def branch_taken(f3: int, a: int, b: int) -> bool:
+    if f3 >> 1 == 0:
+        res = a == b
+    elif f3 >> 1 == 2:
+        res = s32(a) < s32(b)
+    else:
+        res = a < b
+    return res != bool(f3 & 1)
+
+
+class Machine:
+    """One MGPU core with its global memory."""
+
+    def __init__(self, cfg: Config | None = None):
+        self.cfg = cfg or Config()
+        self.mem = bytearray(SDRAM_BYTES)
+        self.imem = [0] * IMEM_WORDS
+        self._dec: dict[int, Decoded] = {}
+
+    # ---- memory helpers (host view) ------------------------------------------------------
+    def write_global(self, addr: int, data: bytes) -> None:
+        off = addr - GLOBAL_BASE
+        self.mem[off:off + len(data)] = data
+
+    def read_global(self, addr: int, size: int) -> bytes:
+        off = addr - GLOBAL_BASE
+        return bytes(self.mem[off:off + size])
+
+    def load_imem(self, words: list[int], base: int = 0) -> None:
+        for i, w in enumerate(words):
+            self.imem[base // 4 + i] = w & MASK
+        self._dec.clear()
+
+    def decode(self, pc: int) -> Decoded:
+        d = self._dec.get(pc)
+        if d is None:
+            d = Decoded(self.imem[pc >> 2], self.cfg)
+            self._dec[pc] = d
+        return d
+
+    # ---- launch --------------------------------------------------------------------------
+    def launch(self, entry: int, argp: int, bdim: int, gdim: int, trace=None) -> Stats:
+        cfg = self.cfg
+        if bdim == 0 or bdim > cfg.num_warps * cfg.num_lanes or entry >> 13 or entry & 3:
+            raise Fault(CONFIG)
+        stats = Stats()
+        for bid in range(gdim):
+            self._run_block(entry, argp, bid, bdim, gdim, stats, trace)
+            stats.blocks += 1
+        return stats
+
+    def _run_block(self, entry, argp, bid, bdim, gdim, stats, trace) -> None:
+        cfg = self.cfg
+        nw, nl = cfg.num_warps, cfg.num_lanes
+        nt = nw * nl
+        regs = [[0] * 32 for _ in range(nt)]
+        pcs = [entry] * nt
+        live = [t < bdim for t in range(nt)]
+        rr = nw - 1
+        while True:
+            pick = None
+            for k in range(1, nw + 1):
+                w = (rr + k) % nw
+                if any(live[w * nl:(w + 1) * nl]):
+                    pick = w
+                    break
+            if pick is None:
+                return
+            rr = pick
+            act = [l for l in range(nl) if live[pick * nl + l]]
+            self._step(pick, act, regs, pcs, live, bid, bdim, gdim, argp, stats, trace)
+
+    def _csr(self, csr: int, warp: int, lane: int, bid, bdim, gdim, argp) -> int:
+        cfg = self.cfg
+        tid = warp * cfg.num_lanes + lane
+        slot = cfg.core_id * cfg.num_warps * cfg.num_lanes + tid
+        return {
+            CSR_TID: tid, CSR_BID: bid, CSR_BDIM: bdim, CSR_GDIM: gdim, CSR_ARGP: argp,
+            CSR_LANE: lane, CSR_WARP: warp, CSR_CORE: cfg.core_id,
+            CSR_SP0: (LOCAL_BASE + (slot + 1) * cfg.stack_bytes) & MASK,
+        }[csr]
+
+    def _step(self, warp, act, regs, pcs, live, bid, bdim, gdim, argp, stats, trace) -> None:
+        cfg = self.cfg
+        nl = cfg.num_lanes
+        pc = pcs[warp * nl + act[0]]   # v0: one PC per warp
+        d = self.decode(pc)
+
+        def fault(cause, lane=act[0]):
+            raise Fault(cause, pc, bid, warp, lane)
+
+        if d.illegal:
+            fault(ILLEGAL)
+        if d.kind == "ecall":
+            fault(ECALL)
+        if d.kind == "ebreak":
+            fault(BREAKPOINT)
+
+        results: dict[int, int] = {}
+        stores: dict[int, tuple[int, int, int]] = {}
+        taken: dict[int, bool] = {}
+        targets: dict[int, int] = {}
+        mem_fault = None
+        for lane in act:
+            r = regs[warp * nl + lane]
+            a, b = r[d.rs1], r[d.rs2]
+            k = d.kind
+            if k == "lui":
+                results[lane] = d.imm
+            elif k == "auipc":
+                results[lane] = (pc + d.imm) & MASK
+            elif k == "jal":
+                results[lane] = pc + 4
+            elif k == "jalr":
+                results[lane] = pc + 4
+                targets[lane] = (a + d.imm) & MASK & ~1
+            elif k == "branch":
+                taken[lane] = branch_taken(d.f3, a, b)
+            elif k == "opimm":
+                results[lane] = alu(d.f3, d.f3 == 5 and bool(d.f7 & 0x20), a, d.imm & MASK)
+            elif k == "op":
+                if d.f7 == 1:
+                    results[lane] = mul_div(d.f3, a, b)
+                else:
+                    results[lane] = alu(d.f3, bool(d.f7 & 0x20), a, b)
+            elif k == "csr":
+                results[lane] = self._csr(d.csr, warp, lane, bid, bdim, gdim, argp)
+            elif k in ("load", "store"):
+                addr = (a + d.imm) & MASK
+                size = d.f3 & 3
+                phys = translate(cfg, addr)
+                mis = (size == 1 and addr & 1) or (size == 2 and addr & 3)
+                if mem_fault is None and (mis or phys is None):
+                    if k == "load":
+                        mem_fault = (LOAD_MISALIGNED if mis else LOAD_ACCESS, lane)
+                    else:
+                        mem_fault = (STORE_MISALIGNED if mis else STORE_ACCESS, lane)
+                if k == "load":
+                    results[lane] = (addr, phys)
+                else:
+                    stores[lane] = (addr, phys, b)
+        if mem_fault:
+            fault(*mem_fault)
+
+        # Next PC (v0: uniform across the active lanes).
+        if d.kind == "branch":
+            nt = sum(taken.values())
+            if 0 < nt < len(act):
+                fault(DIVERGENCE)
+            npc = (pc + d.imm) & MASK if nt else pc + 4
+        elif d.kind == "jal":
+            npc = (pc + d.imm) & MASK
+        elif d.kind == "jalr":
+            t0 = targets[act[0]]
+            if any(targets[l] != t0 for l in act):
+                fault(DIVERGENCE)
+            npc = t0
+        else:
+            npc = pc + 4
+        if d.kind != "exit":
+            if npc & 3:
+                fault(FETCH_MISALIGNED)
+            if npc >> 13:
+                fault(FETCH_ACCESS)
+
+        # Commit.
+        size = d.f3 & 3
+        for lane in act:
+            t = warp * nl + lane
+            rd_print, wval, saddr, ssize, sdata = 0, 0, 0, 0, 0
+            if d.kind == "load":
+                addr, phys = results[lane]
+                raw = int.from_bytes(self.mem[phys:phys + (1 << size)], "little")
+                val = raw if d.f3 & 4 else sext(raw, 8 << size) & MASK
+                results[lane] = val
+            if d.kind == "store":
+                addr, phys, data = stores[lane]
+                nbytes = 1 << size
+                sdata = data & ((1 << (8 * nbytes)) - 1)
+                self.mem[phys:phys + nbytes] = sdata.to_bytes(nbytes, "little")
+                saddr, ssize = addr, nbytes
+            if lane in results and d.rd != 0:
+                regs[t][d.rd] = results[lane] & MASK
+                rd_print, wval = d.rd, results[lane] & MASK
+            pcs[t] = npc
+            if d.kind == "exit":
+                live[t] = False
+            if trace is not None:
+                trace.append(f"{bid} {t} {pc:08x} {rd_print} {wval:08x} {saddr:08x} {ssize} "
+                             f"{sdata:08x}")
+        stats.issued += 1
+        stats.lanes += len(act)
+        stats.by_class[d.kind] = stats.by_class.get(d.kind, 0) + 1

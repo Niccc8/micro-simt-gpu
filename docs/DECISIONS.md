@@ -113,9 +113,15 @@ Sources are listed at the end with the date they were read.
 - **Choice:** Full Zfinx single precision: all five static rounding modes plus dynamic. Per-thread `fflags` (5 bits × 64 threads). Subnormal inputs and outputs. Tininess after rounding. Canonical NaN 0x7FC00000. Reference: SoftFloat 3e RISCV specialization; vectors from TestFloat 3e [S8].
 - **Reason:** riscv-arch-test checks all modes and flags. Per-thread flags are the conformant choice and cost about 320 flip-flops.
 
-### D-18 Launch state
-- **Choice:** At launch, hardware writes zero to all 32 registers of every resident thread (256 cycles per lane bank, in parallel). crt0 reads `argp` into `a0` and computes `sp` from `tid`, then calls the kernel and runs `exit`.
-- **Reason:** Deterministic state makes RTL and ISA simulator traces match even if code reads an unwritten register.
+### D-18 Launch state (revised in v0 planning)
+- **First choice:** hardware writes zero to all registers at launch.
+- **Problem:** Registers persist between blocks. A per-block clear costs 256 cycles per block, which is about 35 % of a v0 SAXPY block.
+- **Choice:** crt0 sets the state. It reads `sp0` into `sp` and `argp` into `a0`, writes zero to s0–s11, calls `mgpu_kernel`, then runs `exit`. The RAMs start at zero after FPGA configuration, so x0 reads as zero without a mux.
+- **Reason:** Compiled code reads a register before it writes it only when it saves a callee-saved register or `ra`. crt0 defines all of those, so traces are deterministic. The ISA simulator starts every block with zero registers; a trace mismatch then points to a real read of an undefined register.
+
+### D-18a `sp0` CSR
+- **Choice:** CSR 0xCC8 `sp0` = `LOCAL + (slot + 1) × StackBytes`.
+- **Reason:** One `csrr` replaces 8 instructions of address arithmetic per thread per block.
 
 ### D-19 Barrier and exit semantics
 - **Choice:** `bar` blocks the issuing warp until every warp of the block with live threads has reached a `bar`. Exited threads do not count. A warp whose live threads are not all at the same `bar` is a program error; behavior is undefined (as in CUDA). A warp ends when all its threads run `exit`. A block ends when all its warps end.
@@ -154,7 +160,7 @@ Sources are listed at the end with the date they were read.
 - **Reason:** 32 bits overflow in seconds (audit G13). One cause per cycle makes the stall breakdown sum to 100 %.
 
 ### D-26 v0 scope
-- **Choice:** RV32I + Zicsr reads of the MGPU CSRs + `exit`. No M (libgcc `__mulsi3`). Divergent branches abort (`DIVERGENCE`). Loads and stores go lane by lane to SDRAM, uncached. Integer SAXPY and integer matmul are the gate kernels.
+- **Choice:** RV32I + Zicsr reads of the MGPU CSRs + `exit`. No M. Kernels multiply with the branch-free helpers in mgpu.h, because libgcc `__mulsi3` branches on operand bits (divergence) and its call forces stack spills. Divergent branches abort (`DIVERGENCE`). Loads and stores go lane by lane to SDRAM, uncached. Integer SAXPY and integer matmul are the gate kernels.
 - **Reason:** The spec's v0 row, made consistent (audit E7, G9).
 
 ### D-27 FP throughput plan (v5)

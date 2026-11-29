@@ -1,0 +1,218 @@
+"""Shared MGPU host-side helpers: kernel build, ELF load, benchmark setup and checks.
+
+The same benchmark description drives the ISA simulator, the RTL simulation and (later) the
+board. Each benchmark returns a Launch: memory images to load, launch parameters, and a
+check function that compares outputs with a NumPy reference.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+from elftools.elf.elffile import ELFFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "isa-sim"))
+import mgpu_isa  # noqa: E402
+
+BUILD = Path(os.environ.get("MGPU_BUILD", ROOT / "build"))
+GCC = "riscv-none-elf-gcc"
+
+# -march per version (docs/SPEC.md section 4.1).
+MARCH = {0: "rv32i_zicsr", 1: "rv32im_zicsr", 2: "rv32im_zicsr", 3: "rv32im_zicsr",
+         4: "rv32im_zicsr", 5: "rv32im_zicsr_zaamo_zfinx", 6: "rv32im_zicsr_zaamo_zfinx"}
+
+ARGS_ADDR = 0x8001_0000      # kernel argument block
+HEAP_ADDR = 0x8002_0000      # first data array
+
+
+def build_kernel(src: str | Path, version: int, extra: list[str] | None = None) -> Path:
+    """Compile one kernel (C or assembly) with crt0 into an ELF. Returns the ELF path."""
+    src = Path(src)
+    if not src.is_absolute():
+        src = ROOT / src
+    out = BUILD / "sw" / f"v{version}" / (src.stem + ".elf")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [GCC, f"-march={MARCH[version]}", "-mabi=ilp32", "-O2", "-mno-relax",
+           "-nostdlib", "-ffreestanding", "-fno-tree-loop-distribute-patterns",
+           "-I", str(ROOT / "sw/include"), "-T", str(ROOT / "sw/link.ld"),
+           str(ROOT / "sw/crt0.S"), str(src), "-lgcc", "-o", str(out)] + (extra or [])
+    subprocess.run(cmd, check=True)
+    return out
+
+
+@dataclass
+class Image:
+    imem: list[int]
+    segments: list[tuple[int, bytes]]    # (GLOBAL address, bytes), .bss zero-filled
+    symbols: dict[str, int]
+    text_bytes: int
+
+
+def load_elf(path: str | Path) -> Image:
+    with open(path, "rb") as f:
+        elf = ELFFile(f)
+        imem = [0] * mgpu_isa.IMEM_WORDS
+        segs = []
+        text = 0
+        for seg in elf.iter_segments():
+            if seg["p_type"] != "PT_LOAD" or seg["p_memsz"] == 0:
+                continue
+            data = seg.data() + bytes(seg["p_memsz"] - seg["p_filesz"])
+            addr = seg["p_vaddr"]
+            if addr < 0x2000:
+                if addr + len(data) > 0x2000:
+                    raise ValueError("kernel text does not fit in 8 KB IMEM")
+                for i in range(0, len(data), 4):
+                    imem[(addr + i) // 4] = int.from_bytes(data[i:i + 4].ljust(4, b"\0"),
+                                                           "little")
+                text = max(text, addr + len(data))
+            elif addr >> 28 == 0x8:
+                segs.append((addr, data))
+            elif addr >> 28 == 0x1:
+                pass  # .shared is NOLOAD; nothing to copy
+            else:
+                raise ValueError(f"segment at {addr:#x} is outside IMEM and GLOBAL")
+        symtab = elf.get_section_by_name(".symtab")
+        syms = {s.name: s["st_value"] for s in symtab.iter_symbols()} if symtab else {}
+    return Image(imem, segs, syms, text)
+
+
+@dataclass
+class Launch:
+    """Everything needed to run a kernel once and check it."""
+    name: str
+    elf: Path
+    bdim: int
+    gdim: int
+    inputs: list[tuple[int, bytes]]                    # (address, bytes) to load
+    outputs: dict[str, tuple[int, int]]                # name -> (address, nbytes)
+    check: Callable[[dict[str, bytes]], None]
+    argp: int = ARGS_ADDR
+    entry: int = 0
+    meta: dict = field(default_factory=dict)
+
+
+class Heap:
+    """Bump allocator for GLOBAL data, 16-byte aligned (one SDRAM line)."""
+
+    def __init__(self, base: int = HEAP_ADDR):
+        self.next = base
+        self.items: list[tuple[int, bytes]] = []
+
+    def put(self, arr: np.ndarray) -> int:
+        addr = self.next
+        data = np.ascontiguousarray(arr).tobytes()
+        self.items.append((addr, data))
+        self.next = (addr + len(data) + 15) & ~15
+        return addr
+
+    def zeros(self, nbytes: int) -> int:
+        return self.put(np.zeros(nbytes, np.uint8))
+
+
+def args_bytes(*words: int) -> bytes:
+    return b"".join((w & 0xFFFF_FFFF).to_bytes(4, "little") for w in words)
+
+
+def _expect(name: str, got: np.ndarray, ref: np.ndarray) -> None:
+    if not np.array_equal(got, ref):
+        bad = np.flatnonzero(got.ravel() != ref.ravel())
+        i = int(bad[0])
+        raise AssertionError(f"{name}: {len(bad)} mismatches; first at {i}: "
+                             f"got {got.ravel()[i]} expected {ref.ravel()[i]}")
+
+
+# ---- benchmarks ------------------------------------------------------------------------
+def saxpy_i(version: int, n: int = 4096, seed: int = 1, bdim: int = 64) -> Launch:
+    rng = np.random.default_rng(seed)
+    a = int(rng.integers(-1000, 1000))
+    x = rng.integers(-2**20, 2**20, n, dtype=np.int32)
+    y = rng.integers(-2**20, 2**20, n, dtype=np.int32)
+    heap = Heap()
+    xa, ya = heap.put(x), heap.put(y)
+    ref = (np.int64(a) * x.astype(np.int64) + y).astype(np.int32)
+
+    def check(out):
+        _expect("saxpy_i.y", np.frombuffer(out["y"], np.int32), ref)
+
+    return Launch("saxpy_i", build_kernel("sw/kernels/saxpy_i.c", version), bdim,
+                  (n + bdim - 1) // bdim, heap.items + [(ARGS_ADDR, args_bytes(a, xa, ya, n))],
+                  {"y": (ya, 4 * n)}, check, meta={"n": n})
+
+
+def matmul_i(version: int, n: int = 16, seed: int = 2, bdim: int = 64) -> Launch:
+    log2n = n.bit_length() - 1
+    assert 1 << log2n == n
+    rng = np.random.default_rng(seed)
+    a = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    b = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    heap = Heap()
+    aa, ba, ca = heap.put(a), heap.put(b), heap.zeros(4 * n * n)
+    ref = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.int32)
+
+    def check(out):
+        _expect("matmul_i.c", np.frombuffer(out["c"], np.int32).reshape(n, n), ref)
+
+    return Launch("matmul_i", build_kernel("sw/kernels/matmul_i.c", version), min(bdim, n * n),
+                  max(1, n * n // bdim), heap.items + [(ARGS_ADDR, args_bytes(aa, ba, ca, log2n))],
+                  {"c": (ca, 4 * n * n)}, check, meta={"n": n})
+
+
+def matadd_i(version: int, n: int = 256, seed: int = 3, bdim: int = 64) -> Launch:
+    rng = np.random.default_rng(seed)
+    a = rng.integers(-2**30, 2**30, n, dtype=np.int32)
+    b = rng.integers(-2**30, 2**30, n, dtype=np.int32)
+    heap = Heap()
+    aa, ba, ca = heap.put(a), heap.put(b), heap.zeros(4 * n)
+    ref = (a.astype(np.int64) + b).astype(np.int32)
+
+    def check(out):
+        _expect("matadd_i.c", np.frombuffer(out["c"], np.int32), ref)
+
+    return Launch("matadd_i", build_kernel("sw/kernels/matadd_i.c", version), bdim,
+                  (n + bdim - 1) // bdim, heap.items + [(ARGS_ADDR, args_bytes(aa, ba, ca, n))],
+                  {"c": (ca, 4 * n)}, check, meta={"n": n})
+
+
+def alu_loop(version: int, iters: int = 64, threads: int = 64, bdim: int = 64) -> Launch:
+    heap = Heap()
+    oa = heap.zeros(4 * threads)
+    g = np.arange(threads, dtype=np.uint64)
+    t = g % bdim
+    x, y, z = g, np.full(threads, 0x9E3779B9, np.uint64), t ^ 0x5bd1e995
+    m = np.uint64(0xFFFFFFFF)
+    for _ in range(iters):
+        x = ((x << np.uint64(3)) ^ (x >> np.uint64(5)) ^ y) & m
+        y = (y + (z | np.uint64(0x11))) & m
+        z = ((z ^ x) - (y >> np.uint64(7))) & m
+    ref = (x ^ y ^ z).astype(np.uint32)
+
+    def check(out):
+        _expect("alu_loop.out", np.frombuffer(out["out"], np.uint32), ref)
+
+    return Launch("alu_loop", build_kernel("sw/kernels/alu_loop.c", version), bdim,
+                  threads // bdim, heap.items + [(ARGS_ADDR, args_bytes(iters, oa))],
+                  {"out": (oa, 4 * threads)}, check, meta={"iters": iters})
+
+
+BENCHMARKS = {"saxpy_i": saxpy_i, "matmul_i": matmul_i, "matadd_i": matadd_i,
+              "alu_loop": alu_loop}
+
+
+# ---- ISA simulator runner --------------------------------------------------------------
+def run_isa(launch: Launch, version: int, trace: list | None = None):
+    """Run a Launch on the ISA simulator. Returns (outputs, stats)."""
+    m = mgpu_isa.Machine(mgpu_isa.Config(version=version))
+    img = load_elf(launch.elf)
+    m.load_imem(img.imem)
+    for addr, data in img.segments + launch.inputs:
+        m.write_global(addr, data)
+    stats = m.launch(launch.entry, launch.argp, launch.bdim, launch.gdim, trace)
+    outs = {k: m.read_global(a, n) for k, (a, n) in launch.outputs.items()}
+    return outs, stats

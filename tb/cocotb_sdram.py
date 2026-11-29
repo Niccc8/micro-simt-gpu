@@ -1,0 +1,61 @@
+"""SDRAM controller unit test: random masked line writes and reads against a byte model.
+
+Addresses fall in a few rows of every bank, so the test hits open rows, row conflicts and
+closed banks. The run lasts long enough for many refreshes. The chip model counts timing
+violations; the test requires zero.
+"""
+import random
+
+import cocotb
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
+
+from host import start
+
+N_OPS = 3000
+
+
+def rand_line() -> int:
+    row = random.choice([0, 1, 0x1FFF, random.randrange(0x2000)])
+    bank = random.randrange(4)
+    col8 = random.randrange(128)
+    return (row << 9) | (bank << 7) | col8
+
+
+@cocotb.test()
+async def sdram_random(dut):
+    dut.req_valid_i.value = 0
+    await start(dut)
+    model: dict[int, bytearray] = {}
+    lines = [rand_line() for _ in range(64)]
+    busy = 0
+    for _ in range(N_OPS):
+        line = random.choice(lines)
+        we = random.random() < 0.5 or line not in model
+        data = random.getrandbits(128)
+        mask = 0xFFFF if line not in model else random.getrandbits(16)
+        dut.req_valid_i.value, dut.req_we_i.value = 1, int(we)
+        dut.req_line_i.value, dut.req_wdata_i.value, dut.req_wmask_i.value = line, data, mask
+        while True:
+            await FallingEdge(dut.clk_i)
+            if dut.req_ready_o.value:
+                break
+        await RisingEdge(dut.clk_i)
+        dut.req_valid_i.value = 0
+        while True:
+            await FallingEdge(dut.clk_i)
+            busy += 1
+            if dut.rsp_valid_o.value:
+                break
+        if we:
+            cur = model.setdefault(line, bytearray(16))
+            for i in range(16):
+                if mask >> i & 1:
+                    cur[i] = (data >> (8 * i)) & 0xFF
+        else:
+            got = int(dut.rsp_rdata_o.value).to_bytes(16, "little")
+            assert got == bytes(model[line]), f"line {line:#x}: {got.hex()} != {model[line].hex()}"
+        if random.random() < 0.02:
+            await ClockCycles(dut.clk_i, random.randrange(1, 600))   # idle: refresh happens
+    await ClockCycles(dut.clk_i, 1000)
+    assert int(dut.errors_o.value) == 0, "SDRAM model reported timing violations"
+    dut._log.info("sdram: %d ops, %d busy cycles", N_OPS, busy)
