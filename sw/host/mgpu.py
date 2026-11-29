@@ -34,7 +34,7 @@ REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0
        "fault_slot": 0x028, "fault_bid": 0x02C}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
             "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays"]
-MAX_WORDS = 1024     # words per command: keeps each command short on the JTAG link
+MAX_WORDS = 256      # words per command: keeps each command short on the JTAG link
 
 
 class JtagLink:
@@ -69,7 +69,8 @@ class MGPU:
             a = addr + 4 * i
             self.link.send(b"W" + a.to_bytes(4, "little") + len(part).to_bytes(2, "little") +
                            b"".join((w & 0xFFFFFFFF).to_bytes(4, "little") for w in part))
-            ack = self.link.recv(1)
+            # Host-to-FPGA bytes are slow on the JTAG link: allow time for the whole payload.
+            ack = self.link.recv(1, timeout=10.0 + 0.01 * len(part) * 4)
             if ack != b"\x06":
                 raise IOError(f"bad write ack {ack!r}")
 
@@ -78,7 +79,7 @@ class MGPU:
         for i in range(0, count, MAX_WORDS):
             n = min(MAX_WORDS, count - i)
             self.link.send(b"R" + (addr + 4 * i).to_bytes(4, "little") + n.to_bytes(2, "little"))
-            data = self.link.recv(4 * n)
+            data = self.link.recv(4 * n, timeout=10.0 + 0.001 * n * 4)
             out += [int.from_bytes(data[j:j + 4], "little") for j in range(0, len(data), 4)]
         return out
 
