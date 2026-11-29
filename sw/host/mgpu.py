@@ -113,15 +113,35 @@ class MGPU:
             if time.time() > end:
                 raise TimeoutError("kernel did not finish")
 
-    def run(self, launch, version: int) -> dict:
-        """Load, run and check one mgpulib.Launch. Returns counters and status."""
+    def run(self, launch, version: int, reconv: str = "minsp") -> dict:
+        """Load, run and check one mgpulib.Launch (all its launch steps).
+
+        reconv must match the bitstream (mgpu.sof: minsp, mgpu_ipdom.sof: ipdom). For ipdom the
+        host writes the reconvergence table at 0x0100_0000.
+        """
         import mgpulib as M
         img = M.load_elf(launch.elf)
-        self.write(0, img.imem[:(img.text_bytes + 3) // 4])
+        nwords = (img.text_bytes + 3) // 4
+        self.write(0, img.imem[:nwords])
+        if reconv == "ipdom":
+            import ipdom
+            tab = [0] * nwords
+            for pc, rpc in ipdom.build(launch.elf, version).items():
+                if rpc is not None and pc // 4 < nwords:
+                    tab[pc // 4] = (1 << 11) | (rpc // 4)
+            self.write(0x0100_0000, tab)
         for addr, data in img.segments + launch.inputs:
             self.write_bytes(addr, data)
-        st = self.launch(launch.entry, launch.argp, launch.bdim, launch.gdim)
-        res = {"status": st, "counters": self.counters()}
+        total: dict[str, int] = {}
+        for args, bdim, gdim in launch.launches():
+            if args is not None:
+                self.write_bytes(launch.argp, args)
+            st = self.launch(launch.entry, launch.argp, bdim, gdim)
+            for k, v in self.counters().items():
+                total[k] = total.get(k, 0) + v
+            if st & 0b100:
+                break
+        res = {"status": st, "counters": total}
         if st & 0b100:
             res["fault"] = {k: self.reg("fault_" + k) for k in ("cause", "pc", "slot", "bid")}
             return res
@@ -156,6 +176,8 @@ def main() -> None:
     ap.add_argument("--words", type=int, default=4096)
     ap.add_argument("--clk-mhz", type=float, default=50.0)
     ap.add_argument("--seed", type=int, default=random.randrange(1, 2**31))
+    ap.add_argument("--reconv", choices=["minsp", "ipdom"], default="minsp",
+                    help="v2+: scheme of the bitstream on the board")
     a = ap.parse_args()
     g = MGPU()
     if a.cmd == "id":
@@ -173,9 +195,11 @@ def main() -> None:
         sys.exit(1 if bad else 0)
     else:
         import mgpulib as M
-        launch = M.BENCHMARKS[a.kernel](a.version)
-        res = g.run(launch, a.version)
-        log_board(a.version, a.kernel, res, a.clk_mhz, a.seed)
+        table = {**M.BENCHMARKS, **M.DIVERGENT}
+        launch = table[a.kernel](a.version)
+        res = g.run(launch, a.version, a.reconv)
+        name = f"{a.kernel}[{a.reconv}]" if a.kernel in M.DIVERGENT else a.kernel
+        log_board(a.version, name, res, a.clk_mhz, a.seed)
         print(res)
 
 

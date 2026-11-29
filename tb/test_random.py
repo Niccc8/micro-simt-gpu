@@ -77,5 +77,22 @@ def test_fault(name):
     cause, code = FAULTS[name]
     if V >= 1 and name == "illegal_mul_v0":
         pytest.skip("RV32M is legal from v1")
+    if V >= 2 and name == "divergence":
+        pytest.skip("divergence is legal from v2")
     body = PRE + "    " + code + "\n    ret\n"
     coretest.run(asm_launch(name, body, 7), V, f"fault_{name}", expect_fault=cause)
+
+
+@pytest.mark.parametrize("reconv", ["minsp", "ipdom"])
+@pytest.mark.parametrize("i", range(N_RANDOM if V >= 2 else 0))
+def test_random_divergent(i, reconv):
+    """Branches on per-thread values: warps split and reconverge (v2 onwards)."""
+    seed = BASE_SEED + 100_000 + i
+    prog = randprog.generate(seed, V, n=150, diverge=True)
+    ok = False
+    try:
+        coretest.run(asm_launch(f"drand_{i}", prog, seed), V, f"drand_{i}_{reconv}",
+                     reconv=reconv)
+        ok = True
+    finally:
+        sim.record_seed(f"random_divergent_{reconv}", seed, ok)

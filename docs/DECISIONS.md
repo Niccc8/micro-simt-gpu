@@ -140,6 +140,12 @@ Sources are listed at the end with the date they were read.
 - **Choice:** (b). The ELF post-pass computes the immediate post-dominator of each conditional branch. The host loads an 11-bit reconvergence PC per instruction slot (2048 × 11 bits, 3 M9K).
 - **Reason:** No ISA change, so the same binary runs on both schemes. That makes the min-PC vs IPDOM comparison fair.
 
+### D-22a IPDOM stack entries hold masks only (v2, revised during v2)
+- **Context:** The classic IPDOM stack stores {pc, mask, reconvergence pc} and splits a branch into a taken and a not-taken entry. MGPU already keeps one PC per thread (for MinSP-PC), and an indirect `jalr` can split a warp into up to 8 groups.
+- **Choice:** An entry is {mask, reconvergence pc} (19 bits). The lanes of the top entry that are not yet at its reconvergence pc are eligible; the lowest-pc eligible lanes issue. A divergent instruction pushes {its active lanes, its reconvergence pc} unless the top already has that reconvergence pc. When no lane of the top entry is eligible, the entry pops. 8 entries per warp (base included); a ninth is the fault STACK_OVERFLOW (25).
+- **Reason:** The per-thread PCs make a stored pc redundant. Multi-way `jalr` divergence needs no special case. The stack is 7 stored entries × 19 bits per warp, in registers.
+- **Implementation:** One pop is evaluated in the commit cycle. If the next entry has no eligible lane either, the warp waits for a fix-up pass in a free commit cycle. The ISA simulator pops in a loop at selection; the final selection is the same.
+
 ### D-23 Interleaved per-thread stacks (v3)
 - **Context:** Contiguous stacks never coalesce (audit R1). CUDA local memory places consecutive 32-bit words at consecutive thread IDs [S14].
 - **Choice:** In the LOCAL window, virtual address `t × S + o` maps to physical `LOCAL_PHYS + ((o >> 2) × T + t) × 4 + (o & 3)`, with S = stack bytes and T = resident threads. The ISA simulator applies the same map.
@@ -201,6 +207,15 @@ Sources are listed at the end with the date they were read.
 - **Context:** The v1 gate asks for IPC >= 0.9 "on an ALU-bound kernel". alu_loop with 64 iterations spends 22 % of its cycles in the fixed start and end loads and stores (uncached until v3).
 - **Choice:** The gate kernel is `alu_long`: alu_loop with 1,024 iterations. v0 is measured on the same kernel from its tag (`tools/baseline_run.py`).
 - **Reason:** The kernel is then ALU-bound, as the gate requires. Both numbers are reported.
+
+### D-36 v2 selection timing: two cycles, parallel compares, warp-indexed arrays (v2)
+- **Context:** The first v2 build put the commit (lane PC update) and the selection (min-key tree, IPDOM push/pop) in one cycle: MinSP-PC 40.36 MHz, IPDOM 31.63 MHz. Quartus also ran out of memory (40 GB) on the IPDOM stack loops with computed indices.
+- **Choice:**
+  1. Commit in one cycle, select in the next. The warp is not ready while its selection is pending, so a warp issues at most every 8 cycles (8 resident warps still fill the pipeline).
+  2. The min-key selector compares all lane pairs in parallel (one compare level) instead of a 3-level tree.
+  3. Per-warp state whose row width is not a power of two (thread PCs, issue PC, IPDOM stack) is an array indexed by warp, so a read is a mux, not an index multiply. The IPDOM stack is a shift register per warp (push and pop are row concatenations).
+- **Result:** MinSP-PC 60.94 MHz, IPDOM 53.69 MHz (Quartus, slow 85 °C). The extra cycle costs about 6 % on mandelbrot_i [sim].
+- **Reason:** Never trade correctness for Fmax: the change is functionally equal (all traces and counts unchanged except cycles), and the gate needs >= 50 MHz.
 
 ---
 

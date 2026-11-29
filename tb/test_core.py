@@ -13,3 +13,14 @@ def test_kernel(name):
     res = coretest.run(M.BENCHMARKS[name](V), V, name)
     c = res["counters"]
     print(f"{name}: cycles/instr={c['cycles'] / c['issued']:.2f} {c}")
+
+
+DIV = list(M.DIVERGENT) if V >= 2 else []
+
+
+@pytest.mark.parametrize("reconv", ["minsp", "ipdom"])
+@pytest.mark.parametrize("name", DIV)
+def test_divergent(name, reconv):
+    res = coretest.run(M.DIVERGENT[name](V), V, f"{name}_{reconv}", reconv=reconv)
+    c = res["counters"]
+    print(f"{name} {reconv}: cycles={c['cycles']} simt_eff={c['lanes'] / (8 * c['issued']):.3f}")

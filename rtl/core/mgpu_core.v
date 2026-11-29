@@ -1,5 +1,5 @@
 `default_nettype none
-// mgpu_core - v1 pipelined, multithreaded SIMT core (docs/v1.md).
+// mgpu_core - v2 pipelined, multithreaded SIMT core with branch divergence (docs/v2.md).
 //
 // Purpose:     Runs one block of up to NumWarps x NumLanes threads. The warps share a 7-stage
 //              pipeline: S schedule, F fetch, D decode, R register read, X execute, M multiply,
@@ -14,15 +14,22 @@
 // Latency:     Issue to writeback: 7 cycles. A warp can issue again on the cycle after its W.
 //              Loads/stores: the LLU accesses SDRAM once per active lane (no cache in v1).
 //              Divide: 34 cycles in the LLU.
+//              Divergence (v2): each thread has its own PC and call depth. After each
+//              commit, a min-key tree selects the warp's next issue PC and mask:
+//              Reconv = 0: MinSP-PC, key {15 - depth, pc} over the live lanes (D-08).
+//              Reconv = 1: IPDOM stack of {mask, reconvergence pc}; the lowest-pc lanes of
+//              the top entry issue; a divergent instruction pushes {its lanes, ipdom(pc)}
+//              from the reconvergence table that the host loads (D-22).
 // Assumptions: NumWarps and NumLanes are powers of two, NumWarps >= 2.
-//              v1 has one PC per warp: a branch that splits the active lanes is a fault.
 //              IMEM holds 2^ImemAw words (11 = 8 KB on the board).
 module mgpu_core #(
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
   parameter integer CoreId     = 0,
-  parameter integer ImemAw     = 11
+  parameter integer ImemAw     = 11,
+  parameter integer Reconv     = 0,    // 0 MinSP-PC, 1 IPDOM stack
+  parameter integer IpdomDepth = 8     // IPDOM entries per warp, base entry included
 ) (
   input  wire                   clk_i,
   input  wire                   rst_ni,
@@ -41,6 +48,13 @@ module mgpu_core #(
   // Instruction memory
   output wire [ImemAw-1:0]      imem_addr_o,
   input  wire [31:0]            imem_rdata_i,
+  // IPDOM reconvergence table (host writes; entry = {valid, rpc word index}). Unused when
+  // Reconv = 0.
+  /* verilator lint_off UNUSEDSIGNAL */
+  input  wire                   tab_we_i,
+  input  wire [ImemAw-1:0]      tab_waddr_i,
+  input  wire [ImemAw:0]        tab_wdata_i,
+  /* verilator lint_on UNUSEDSIGNAL */
   // Memory (SDRAM lines)
   output wire                   mem_req_o,
   output wire                   mem_we_o,
@@ -73,7 +87,14 @@ module mgpu_core #(
   reg                         run_q;       // a block is running
   reg                         halt_q;      // a fault was seen: issue stops, then drain
   reg [NumWarps*NL-1:0]       live_q;
-  reg [NumWarps*ImemAw-1:0]   pc_q;
+  // Per-warp rows whose width is not a power of two are arrays indexed by warp, so a read
+  // is a plain mux (a flat vector indexed by warp * 88 made Quartus build a multiplier).
+  reg [NL*ImemAw-1:0]         tpc_m [0:NumWarps-1];   // PC per thread
+  reg [NumWarps*NL*4-1:0]     tdep_q;      // call depth per thread
+  reg [ImemAw-1:0]            wpc_m [0:NumWarps-1];   // next issue PC per warp
+  reg [NumWarps*NL-1:0]       wact_q;      // next issue mask per warp
+  reg [NumWarps-1:0]          fix_q;       // IPDOM: the warp needs another pop
+  reg [NumWarps-1:0]          sel_pend_q;  // the warp's next issue PC is being selected
   reg [NumWarps-1:0]          infl_q;      // warp has an instruction in the pipeline or LLU
   reg [NumWarps-1:0]          wait_q;      // warp was replayed; waits until the LLU is free
   reg [WarpW-1:0]             rr_q;
@@ -88,12 +109,12 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // S: schedule. Round-robin over ready warps; the pick is registered (D-09).
   // ---------------------------------------------------------------------------------------
-  wire [NumWarps-1:0] warp_live, ready;
+  wire [NumWarps-1:0] ready;
   genvar gw;
   generate
   for (gw = 0; gw < NumWarps; gw = gw + 1) begin : g_warp
-    assign warp_live[gw] = |live_q[gw*NL +: NL];
-    assign ready[gw]     = warp_live[gw] && !infl_q[gw] && !wait_q[gw];
+    assign ready[gw]     = (|wact_q[gw*NL +: NL]) && !infl_q[gw] && !wait_q[gw] && !fix_q[gw] &&
+                           !sel_pend_q[gw];
   end
   endgenerate
 
@@ -119,10 +140,7 @@ module mgpu_core #(
   reg              s_v, f_v, r_v, x_v, m_v, w_v;
   reg              s_bub, f_bub, r_bub, x_bub, m_bub, w_bub;
   reg [WarpW-1:0]  s_w, f_w, r_w, x_w, m_w, w_w;
-  reg [ImemAw-1:0] s_pc, f_pc, r_pc, x_pc, m_pc;
-  /* verilator lint_off UNUSEDSIGNAL */
-  reg [ImemAw-1:0] w_pc;        // used by the simulation trace only
-  /* verilator lint_on UNUSEDSIGNAL */
+  reg [ImemAw-1:0] s_pc, f_pc, r_pc, x_pc, m_pc, w_pc;
   reg [NL-1:0]     s_act, f_act, r_act, x_act, m_act, w_act;
   reg [31:0]       r_instr, x_instr;
 
@@ -290,21 +308,44 @@ module mgpu_core #(
   wire [4:0] mf_cause = d_load ? (mf_mis ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_ACCESS)
                                : (mf_mis ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_ACCESS);
 
-  wire [NL-1:0] t_act   = lane_taken & x_act;
-  wire          any_t   = |t_act;
-  wire [31:0]   jalr_t0 = {lane_agen[first_act*32 + 1 +: 31], 1'b0};
-  reg           jalr_div;
+  // Next PC of each lane. Fetch faults are checked per lane; the lowest lane is reported.
+  wire [ImemAw-1:0]   pc_next = x_pc + {{(ImemAw-1){1'b0}}, 1'b1};
+  wire [NL*ImemAw-1:0] lane_npc;
+  wire [NL-1:0]       lane_fmis, lane_facc;
+  genvar gn;
+  generate
+  for (gn = 0; gn < NL; gn = gn + 1) begin : g_npc
+    wire [31:0] t = d_jalr ? {lane_agen[gn*32 + 1 +: 31], 1'b0} :
+                    (d_jal || (d_branch && lane_taken[gn])) ? pc_imm : x_pc32 + 32'd4;
+    assign lane_npc[gn*ImemAw +: ImemAw] = t[ImemAw+1:2];
+    assign lane_fmis[gn] = x_act[gn] && t[1:0] != 2'b00;
+    assign lane_facc[gn] = x_act[gn] && t[31:ImemAw+2] != {(30-ImemAw){1'b0}};
+  end
+  endgenerate
+
+  reg [LaneW-1:0] first_ff;
+  reg             any_ff, dvg;
   integer m;
   always @(*) begin
-    jalr_div = 1'b0;
-    for (m = 0; m < NL; m = m + 1)
-      if (x_act[m] && lane_agen[m*32 + 1 +: 31] != jalr_t0[31:1]) jalr_div = 1'b1;
+    first_ff = {LaneW{1'b0}};
+    any_ff   = 1'b0;
+    dvg      = 1'b0;
+    for (m = NL - 1; m >= 0; m = m - 1) begin
+      if (lane_fmis[m] || lane_facc[m]) begin
+        first_ff = m[LaneW-1:0];
+        any_ff   = 1'b1;
+      end
+      if (x_act[m] && lane_npc[m*ImemAw +: ImemAw] != lane_npc[first_act*ImemAw +: ImemAw])
+        dvg = 1'b1;     // the active lanes go to more than one PC
+    end
   end
-  wire        diverge = (d_branch && any_t && t_act != x_act) || (d_jalr && jalr_div);
-  wire [31:0] npc     = d_jalr ? jalr_t0 : (d_jal || (d_branch && any_t)) ? pc_imm :
-                        x_pc32 + 32'd4;
-  wire        npc_mis = npc[1:0] != 2'b00;
-  wire        npc_acc = npc[31:ImemAw+2] != {(30-ImemAw){1'b0}};
+
+  // Call depth from the return-address-stack hints: x1 and x5 are link registers.
+  wire       rd_link  = x_instr[11:7] == 5'd1 || x_instr[11:7] == 5'd5;
+  wire       rs1_link = x_instr[19:15] == 5'd1 || x_instr[19:15] == 5'd5;
+  wire [1:0] dd = d_jal  ? (rd_link ? 2'b01 : 2'b00) :
+                  d_jalr ? ((rd_link && rs1_link) ? ((x_instr[11:7] == x_instr[19:15]) ? 2'b01 : 2'b00) :
+                            rd_link ? 2'b01 : rs1_link ? 2'b11 : 2'b00) : 2'b00;
 
   reg       exe_fault;
   reg [4:0] exe_cause;
@@ -315,13 +356,13 @@ module mgpu_core #(
     else if (d_ecall)             exe_cause = CAUSE_ECALL;
     else if (d_ebreak)            exe_cause = CAUSE_BREAKPOINT;
     else if (is_mem && any_mf)    exe_cause = mf_cause;
-    else if (diverge)             exe_cause = CAUSE_DIVERGENCE;
-    else if (!d_exit && npc_mis)  exe_cause = CAUSE_FETCH_MISALIGNED;
-    else if (!d_exit && npc_acc)  exe_cause = CAUSE_FETCH_ACCESS;
+    else if (!d_exit && any_ff)   exe_cause = lane_fmis[first_ff] ? CAUSE_FETCH_MISALIGNED
+                                                                   : CAUSE_FETCH_ACCESS;
     else                          exe_fault = 1'b0;
   end
-  wire [LaneW-1:0] fault_lane = (is_mem && any_mf && !d_illegal && !d_ecall && !d_ebreak)
-                                ? first_mf : first_act;
+  wire [LaneW-1:0] fault_lane = (d_illegal || d_ecall || d_ebreak) ? first_act :
+                                (is_mem && any_mf) ? first_mf :
+                                any_ff ? first_ff : first_act;
 
   wire x_go      = x_v && !halt_q && !exe_fault;   // the instruction proceeds
   wire x_long    = is_mem || d_div;                // it goes to the LLU
@@ -331,10 +372,13 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // M and W pipeline registers
   // ---------------------------------------------------------------------------------------
-  reg [NL*32-1:0]  m_res, w_res;
-  reg [ImemAw-1:0] m_npc, w_npc;
-  reg [4:0]        m_rd, w_rd;
-  reg              m_we, w_we, m_exit, w_exit, m_mul, m_llu, w_llu, m_rep, w_rep;
+  reg [NL*32-1:0]     m_res, w_res;
+  reg [NL*ImemAw-1:0] m_npcs, w_npcs;
+  reg [1:0]           m_dd, w_dd;
+  reg [4:0]           m_rd, w_rd;
+  reg                 m_we, w_we, m_exit, w_exit, m_mul, m_llu, w_llu, m_rep, w_rep;
+  reg                 m_dvg, w_dvg;
+  reg [ImemAw:0]      w_tab;   // {valid, reconvergence pc} of the W instruction
 
   // ---------------------------------------------------------------------------------------
   // Long-latency unit: loads, stores (one lane at a time, as v0) and divides.
@@ -345,7 +389,7 @@ module mgpu_core #(
   reg [NL-1:0]     llu_act_q, llu_pend_q;
   reg [ImemAw-1:0] llu_npc_q;
   /* verilator lint_off UNUSEDSIGNAL */
-  reg [ImemAw-1:0] llu_pc_q;    // used by the simulation trace only
+  reg [ImemAw-1:0] llu_pc_q;    // trace and IPDOM overflow report
   /* verilator lint_on UNUSEDSIGNAL */
   reg [4:0]        llu_rd_q;
   reg              llu_we_q, llu_load_q, llu_store_q, llu_uns_q, llu_out_q;
@@ -414,6 +458,147 @@ module mgpu_core #(
   assign rf_wdata = llu_commit ? llu_res_q : w_res;
 
   // ---------------------------------------------------------------------------------------
+  // Commit: W retire, LLU writeback, or (IPDOM) a fix-up pop in a free cycle. One warp per
+  // cycle: update its lane PCs, depths and live bits, then select its next issue PC and mask.
+  // ---------------------------------------------------------------------------------------
+  localparam integer KeyW = 4 + ImemAw;
+  localparam integer EntW = 1 + ImemAw + NL;          // IPDOM entry {rv, rpc, mask}
+  localparam integer SpW  = $clog2(IpdomDepth);
+  localparam integer StkN = IpdomDepth - 1;           // stored entries below the top
+
+  reg             fix_found;
+  reg [WarpW-1:0] fix_w;
+  integer fwi;
+  always @(*) begin
+    fix_found = 1'b0;
+    fix_w     = {WarpW{1'b0}};
+    for (fwi = NumWarps - 1; fwi >= 0; fwi = fwi - 1)
+      if (fix_q[fwi]) begin
+        fix_found = 1'b1;
+        fix_w     = fwi[WarpW-1:0];
+      end
+  end
+
+  // Cycle 1, commit: W retire or LLU writeback. Write the lane PCs, depths and live bits.
+  wire                 c_ret   = w_retire;
+  wire                 c_llu   = llu_commit;
+  wire                 c_valid = c_ret || c_llu;
+  wire [WarpW-1:0]     c_w     = c_ret ? w_w : llu_w_q;
+  wire [NL-1:0]        c_act   = c_ret ? w_act : llu_act_q;
+  wire [NL*ImemAw-1:0] c_npcs  = c_ret ? w_npcs : {NL{llu_npc_q}};
+  wire [1:0]           c_dd    = c_ret ? w_dd : 2'b00;
+  wire                 c_exit  = c_ret && w_exit;
+
+  wire [NL*ImemAw-1:0] old_pc   = tpc_m[c_w];
+  wire [NL*4-1:0]      old_dep  = tdep_q[c_w*NL*4 +: NL*4];
+  wire [NL-1:0]        old_live = live_q[c_w*NL +: NL];
+  reg  [NL*ImemAw-1:0] new_pc;
+  reg  [NL*4-1:0]      new_dep;
+  reg  [NL-1:0]        new_live;
+  reg  [3:0]           dep;
+  integer cl;
+  always @(*) begin
+    for (cl = 0; cl < NL; cl = cl + 1) begin
+      new_pc[cl*ImemAw +: ImemAw] = c_act[cl] ? c_npcs[cl*ImemAw +: ImemAw]
+                                              : old_pc[cl*ImemAw +: ImemAw];
+      dep = old_dep[cl*4 +: 4];
+      if (c_act[cl] && c_dd == 2'b01 && dep != 4'd15) dep = dep + 4'd1;
+      if (c_act[cl] && c_dd == 2'b11 && dep != 4'd0)  dep = dep - 4'd1;
+      new_dep[cl*4 +: 4] = dep;
+      new_live[cl] = old_live[cl] && !(c_exit && c_act[cl]);
+    end
+  end
+
+  // Cycle 2, select: from the registered lane state, update the IPDOM stack and choose the
+  // warp's next issue PC and mask. The split keeps the min-key tree off the writeback path
+  // (v2 critical path). A warp is not ready while its selection is pending (sel_pend_q).
+  // With no new commit, an IPDOM warp that still needs a pop (fix_q) uses the slot.
+  reg              sel_v_q, sel_dvg_q;
+  reg [WarpW-1:0]  sel_w_q;
+  reg [NL-1:0]     sel_act_q;
+  reg [ImemAw:0]   sel_tab_q;
+  reg [ImemAw-1:0] sel_pc_q;     // PC of the committed instruction (overflow fault report)
+  wire             s_fix = (Reconv != 0) && !sel_v_q && fix_found;
+  wire             s_on  = sel_v_q || s_fix;
+  wire [WarpW-1:0] s_wp  = sel_v_q ? sel_w_q : fix_w;
+  wire             s_dvg = sel_v_q && sel_dvg_q;
+
+  wire [NL*ImemAw-1:0] cur_pc   = tpc_m[s_wp];
+  wire [NL*4-1:0]      cur_dep  = tdep_q[s_wp*NL*4 +: NL*4];
+  wire [NL-1:0]        cur_live = live_q[s_wp*NL +: NL];
+
+  // IPDOM stack: top entry in registers; the rest in a per-warp shift register whose entry
+  // 0 is the one below the top. A push shifts down, a pop shifts up: no address arithmetic.
+  reg  [EntW-1:0]      tos_m [0:NumWarps-1];
+  reg  [StkN*EntW-1:0] stk_m [0:NumWarps-1];
+  reg  [SpW-1:0]       sp_m  [0:NumWarps-1];
+  wire [EntW-1:0] tos   = tos_m[s_wp];
+  wire [SpW-1:0]  sp    = sp_m[s_wp];
+  wire [EntW-1:0] below = stk_m[s_wp][EntW-1:0];
+  wire [EntW-1:0] new_ent = {sel_tab_q, sel_act_q};
+  // Push when a divergent instruction has a reconvergence point other than the top's.
+  wire push = (Reconv != 0) && s_dvg &&
+              !(sel_tab_q[ImemAw] == tos[EntW-1] &&
+                (!sel_tab_q[ImemAw] || sel_tab_q[ImemAw-1:0] == tos[NL +: ImemAw]));
+  wire overflow = push && sp == StkN[SpW-1:0];
+  wire [EntW-1:0] top    = push ? new_ent : tos;
+  wire [EntW-1:0] nxt    = push ? tos : below;
+  wire            nxt_ok = push || sp != {SpW{1'b0}};
+
+  function [NL-1:0] eligible(input [EntW-1:0] e, input [NL*ImemAw-1:0] pcs,
+                             input [NL-1:0] lv);
+    integer q;
+    begin
+      for (q = 0; q < NL; q = q + 1)
+        eligible[q] = lv[q] && e[q] && !(e[EntW-1] && pcs[q*ImemAw +: ImemAw] == e[NL +: ImemAw]);
+    end
+  endfunction
+
+  wire [NL-1:0] elig_top = eligible(top, cur_pc, cur_live);
+  wire [NL-1:0] elig_nxt = eligible(nxt, cur_pc, cur_live);
+  wire          pop      = (Reconv != 0) && elig_top == {NL{1'b0}} && nxt_ok;
+  wire [NL-1:0] elig     = (Reconv == 0) ? cur_live : pop ? elig_nxt : elig_top;
+
+  reg [NL*KeyW-1:0] keys;
+  integer kl;
+  always @(*) begin
+    for (kl = 0; kl < NL; kl = kl + 1)
+      keys[kl*KeyW +: KeyW] = {(Reconv == 0) ? ~cur_dep[kl*4 +: 4] : 4'd0,
+                               cur_pc[kl*ImemAw +: ImemAw]};
+  end
+  /* verilator lint_off UNUSEDSIGNAL */
+  wire [KeyW-1:0] min_key;   // the depth bits only order the selection
+  /* verilator lint_on UNUSEDSIGNAL */
+  wire            any_elig;
+  wire [NL-1:0]   issue_mask;
+  mgpu_minkey #(.N(NL), .KeyW(KeyW)) u_minkey (
+    .keys_i (keys),
+    .elig_i (elig),
+    .min_o  (min_key),
+    .any_o  (any_elig),
+    .mask_o (issue_mask)
+  );
+  // After one pop the top may still have no eligible lane: pop again in a later free slot.
+  wire need_fix = (Reconv != 0) && !any_elig && cur_live != {NL{1'b0}};
+
+  // IPDOM reconvergence table: read with the X-stage PC, the entry is ready in M.
+  wire [ImemAw:0] tab_rdata;
+  generate
+  if (Reconv != 0) begin : g_tab
+    ram_sdp #(.Width(ImemAw + 1), .Depth(1 << ImemAw)) u_tab (
+      .clk_i   (clk_i),
+      .we_i    (tab_we_i),
+      .waddr_i (tab_waddr_i),
+      .wdata_i (tab_wdata_i),
+      .raddr_i (x_pc),
+      .rdata_o (tab_rdata)
+    );
+  end else begin : g_no_tab
+    assign tab_rdata = {(ImemAw+1){1'b0}};
+  end
+  endgenerate
+
+  // ---------------------------------------------------------------------------------------
   // Sequential logic
   // ---------------------------------------------------------------------------------------
   wire pipe_empty = !(s_v || f_v || r_v || x_v || m_v || w_v ||
@@ -427,6 +612,7 @@ module mgpu_core #(
       s_v <= 1'b0; f_v <= 1'b0; r_v <= 1'b0; x_v <= 1'b0; m_v <= 1'b0; w_v <= 1'b0;
       s_bub <= 1'b0; f_bub <= 1'b0; r_bub <= 1'b0; x_bub <= 1'b0; m_bub <= 1'b0; w_bub <= 1'b0;
       rr_q <= {WarpW{1'b0}};
+      sel_v_q <= 1'b0;
     end else begin
       done_o  <= 1'b0;
       fault_o <= 1'b0;
@@ -435,15 +621,24 @@ module mgpu_core #(
       // pipeline is empty and the LLU is idle.
       if (start_i && !run_q) begin
         for (w = 0; w < NumWarps; w = w + 1) begin
-          pc_q[w*ImemAw +: ImemAw] <= entry_i;
-          for (l = 0; l < NL; l = l + 1)
+          wpc_m[w] <= entry_i;
+          for (l = 0; l < NL; l = l + 1) begin
             live_q[w*NL + l] <= (w * NL + l) < bdim_i;
+            wact_q[w*NL + l] <= (w * NL + l) < bdim_i;
+            tos_m[w][l] <= (w * NL + l) < bdim_i;   // base entry: all live lanes
+            tpc_m[w][l*ImemAw +: ImemAw] <= entry_i;
+            tdep_q[(w*NL + l)*4 +: 4] <= 4'd0;
+          end
+          tos_m[w][NL +: ImemAw + 1] <= {(ImemAw+1){1'b0}};   // no reconvergence pc
+          sp_m[w] <= {SpW{1'b0}};
         end
+        fix_q <= {NumWarps{1'b0}};
+        sel_pend_q <= {NumWarps{1'b0}};
         rr_q   <= {WarpW{1'b1}};
         argp_q <= argp_i; bid_q <= bid_i; bdim_q <= bdim_i; gdim_q <= gdim_i;
         run_q  <= 1'b1;
         halt_q <= 1'b0;
-      end else if (run_q && llu_idle && pipe_empty &&
+      end else if (run_q && llu_idle && pipe_empty && !sel_v_q &&
                    (halt_q || live_q == {NumWarps*NL{1'b0}})) begin
         run_q  <= 1'b0;
         infl_q <= {NumWarps{1'b0}};
@@ -465,8 +660,8 @@ module mgpu_core #(
         rr_q         <= pick;
         infl_q[pick] <= 1'b1;
         s_w          <= pick;
-        s_pc         <= pc_q[pick*ImemAw +: ImemAw];
-        s_act        <= live_q[pick*NL +: NL];
+        s_pc         <= wpc_m[pick];
+        s_act        <= wact_q[pick*NL +: NL];
       end
       // F
       f_v <= s_v; f_bub <= s_bub; f_w <= s_w; f_pc <= s_pc; f_act <= s_act;
@@ -479,7 +674,7 @@ module mgpu_core #(
       x_opa <= r_opa; x_opb <= r_opb;
       // X
       m_v <= x_go; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
-      m_res <= lane_res; m_npc <= npc[ImemAw+1:2]; m_rd <= x_instr[11:7];
+      m_res <= lane_res; m_npcs <= lane_npc; m_dd <= dd; m_dvg <= dvg; m_rd <= x_instr[11:7];
       m_we <= d_rd_we; m_exit <= d_exit; m_mul <= d_mul; m_llu <= llu_start;
       m_rep <= x_replay;
       if (x_v && !halt_q && exe_fault) begin
@@ -489,20 +684,54 @@ module mgpu_core #(
         f_slot_q  <= {{(8-WarpW-LaneW){1'b0}}, x_w, fault_lane};
       end
       // M
-      w_v <= m_v; w_bub <= m_bub; w_w <= m_w; w_pc <= m_pc; w_act <= m_act; w_npc <= m_npc;
+      w_v <= m_v; w_bub <= m_bub; w_w <= m_w; w_pc <= m_pc; w_act <= m_act; w_npcs <= m_npcs;
+      w_dd <= m_dd; w_dvg <= m_dvg; w_tab <= tab_rdata;
       w_rd <= m_rd; w_we <= m_we; w_exit <= m_exit; w_llu <= m_llu; w_rep <= m_rep;
       w_res <= m_mul ? mul_y : m_res;
       // W
-      if (w_retire) begin
-        pc_q[w_w*ImemAw +: ImemAw] <= w_npc;
-        infl_q[w_w] <= 1'b0;
-        if (w_exit) live_q[w_w*NL +: NL] <= live_q[w_w*NL +: NL] & ~w_act;
-      end
+      if (w_retire) infl_q[w_w] <= 1'b0;
       if (w_v && w_rep) infl_q[w_w] <= 1'b0;     // replay: the warp keeps its PC
       if (llu_commit) begin
-        pc_q[llu_w_q*ImemAw +: ImemAw] <= llu_npc_q;
         infl_q[llu_w_q] <= 1'b0;
         llu_bub_sent_q  <= 1'b0;
+      end
+      // Commit (cycle 1): lane state of the committing warp.
+      sel_v_q <= c_valid;
+      if (c_valid) begin
+        tpc_m[c_w] <= new_pc;
+        tdep_q[c_w*NL*4 +: NL*4]          <= new_dep;
+        live_q[c_w*NL +: NL]              <= new_live;
+        sel_pend_q[c_w] <= 1'b1;
+        sel_w_q   <= c_w;
+        sel_act_q <= c_act;
+        sel_dvg_q <= c_ret && w_dvg;
+        sel_tab_q <= w_tab;
+        sel_pc_q  <= c_ret ? w_pc : llu_pc_q;
+      end
+      // Select (cycle 2): next issue PC and mask, IPDOM stack.
+      if (s_on) begin
+        wpc_m[s_wp] <= min_key[ImemAw-1:0];
+        wact_q[s_wp*NL +: NL]        <= issue_mask;
+        fix_q[s_wp]                  <= need_fix;
+        if (sel_v_q) sel_pend_q[s_wp] <= 1'b0;
+        if (Reconv != 0) begin
+          // Push shifts the warp's stored entries up by one; pop shifts them down.
+          if (push && !pop) begin
+            stk_m[s_wp] <= {stk_m[s_wp][(StkN-1)*EntW-1:0], tos};
+            sp_m[s_wp]  <= sp + {{(SpW-1){1'b0}}, 1'b1};
+            tos_m[s_wp] <= new_ent;
+          end else if (!push && pop) begin
+            stk_m[s_wp] <= {{EntW{1'b0}}, stk_m[s_wp][StkN*EntW-1:EntW]};
+            sp_m[s_wp]  <= sp - {{(SpW-1){1'b0}}, 1'b1};
+            tos_m[s_wp] <= below;
+          end
+        end
+        if (overflow && !pop && !halt_q) begin
+          halt_q    <= 1'b1;
+          f_cause_q <= CAUSE_STACK_OVERFLOW;
+          f_pc_q    <= {{(30-ImemAw){1'b0}}, sel_pc_q, 2'b00};
+          f_slot_q  <= {{(8-WarpW-LaneW){1'b0}}, s_wp, lowest(sel_act_q)};
+        end
       end
       // A replayed warp waits until the LLU is idle, so it does not replay again at once.
       if (llu_idle)          wait_q <= {NumWarps{1'b0}};
@@ -514,7 +743,7 @@ module mgpu_core #(
       // the enable of these wide registers (v1 critical path).
       if (llu_idle && x_v && x_long) begin
         llu_w_q <= x_w; llu_act_q <= x_act; llu_pend_q <= x_act;
-        llu_pc_q <= x_pc; llu_npc_q <= npc[ImemAw+1:2]; llu_rd_q <= x_instr[11:7];
+        llu_pc_q <= x_pc; llu_npc_q <= pc_next; llu_rd_q <= x_instr[11:7];
         llu_we_q <= d_rd_we; llu_load_q <= d_load; llu_store_q <= d_store;
         llu_uns_q <= d_unsigned; llu_size_q <= d_size;
         llu_addr_q <= lane_phys; llu_sdata_q <= x_opb;
@@ -544,6 +773,14 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // Counter events
   // ---------------------------------------------------------------------------------------
+  function [LaneW-1:0] lowest(input [NL-1:0] v);
+    integer i;
+    begin
+      lowest = {LaneW{1'b0}};
+      for (i = NL - 1; i >= 0; i = i - 1) if (v[i]) lowest = i[LaneW-1:0];
+    end
+  endfunction
+
   function [3:0] popcount(input [NL-1:0] v);
     integer i;
     begin
@@ -573,6 +810,11 @@ module mgpu_core #(
   integer fw, fcnt;
   always @(*) begin
     if (rst_ni) begin
+      // v2: a warp issues only live threads (its issue mask can lag the live bits only while
+      // its selection is pending, and then it is not ready); an IPDOM pop never underflows.
+      for (fw = 0; fw < NumWarps; fw = fw + 1)
+        if (!sel_pend_q[fw]) assert ((wact_q[fw*NL +: NL] & ~live_q[fw*NL +: NL]) == {NL{1'b0}});
+      if (s_on && pop && !push) assert (sp != {SpW{1'b0}});
       for (fw = 0; fw < NumWarps; fw = fw + 1) begin
         fcnt = (s_v && s_w == fw) + (f_v && f_w == fw) + (r_v && r_w == fw) +
                (x_v && x_w == fw) + (m_v && !m_llu && m_w == fw) +

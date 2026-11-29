@@ -2,7 +2,12 @@
 
 The simulator executes the MGPU ISA (docs/SPEC.md section 4) warp by warp, with no timing.
 It follows the same rules as the RTL where the rules are visible in a trace:
-  - Warp order: round-robin, one warp instruction per pick (v0).
+  - Warp order: round-robin, one warp instruction per pick.
+  - v0, v1: one PC per warp; a branch that splits the active lanes is a DIVERGENCE fault.
+  - v2+: one PC and one call depth per thread. Reconvergence scheme (Config.reconv):
+      "minsp": issue the lanes with the smallest key (15 - depth, pc)       (D-08)
+      "ipdom": stack of {mask, reconvergence pc}; inside the top entry, the lanes with the
+               smallest pc issue; a divergent branch pushes {active lanes, ipdom(pc)}  (D-22)
   - Fault priority: illegal, ecall/ebreak, memory (lowest lane; misaligned first),
     divergence, fetch fault on the next PC.
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
@@ -24,7 +29,9 @@ CSR_LANE, CSR_WARP, CSR_CORE, CSR_SP0 = 0xCC5, 0xCC6, 0xCC7, 0xCC8
 
 FETCH_MISALIGNED, FETCH_ACCESS, ILLEGAL, BREAKPOINT = 0, 1, 2, 3
 LOAD_MISALIGNED, LOAD_ACCESS, STORE_MISALIGNED, STORE_ACCESS = 4, 5, 6, 7
-ECALL, DIVERGENCE, CONFIG = 8, 24, 31
+ECALL, DIVERGENCE, STACK_OVERFLOW, CONFIG = 8, 24, 25, 31
+LINK_REGS = (1, 5)          # RISC-V return-address-stack hint registers
+IPDOM_DEPTH = 8             # stack entries per warp, base entry included (= RTL IpdomDepth)
 
 
 class Fault(Exception):
@@ -43,6 +50,12 @@ class Config:
     stack_bytes: int = 256
     core_id: int = 0
     imem_words: int = IMEM_WORDS     # 2048 on the board; compliance builds use more
+    reconv: str = "minsp"            # v2+: "minsp" or "ipdom"
+    ipdom: dict | None = None        # ipdom scheme: branch pc -> reconvergence pc (None: exit)
+
+    @property
+    def diverge(self) -> bool:
+        return self.version >= 2
 
     @property
     def has_m(self) -> bool:
@@ -210,6 +223,32 @@ def branch_taken(f3: int, a: int, b: int) -> bool:
     return res != bool(f3 & 1)
 
 
+class BlockState:
+    """Thread state of one block: registers, PCs, call depths, live bits, IPDOM stacks."""
+
+    def __init__(self, nt: int, entry: int, bdim: int):
+        self.regs = [[0] * 32 for _ in range(nt)]
+        self.pcs = [entry] * nt
+        self.depth = [0] * nt
+        self.live = [t < bdim for t in range(nt)]
+        self.stack: list = []
+
+
+def depth_change(d: "Decoded") -> int:
+    """Call-depth change from the RISC-V return-address-stack hints (D-08)."""
+    rd_link, rs1_link = d.rd in LINK_REGS, d.rs1 in LINK_REGS
+    if d.kind == "jal":
+        return 1 if rd_link else 0
+    if d.kind == "jalr":
+        if rd_link and rs1_link:
+            return 1 if d.rd == d.rs1 else 0
+        if rd_link:
+            return 1
+        if rs1_link:
+            return -1
+    return 0
+
+
 class Machine:
     """One MGPU core with its global memory."""
 
@@ -256,22 +295,45 @@ class Machine:
         cfg = self.cfg
         nw, nl = cfg.num_warps, cfg.num_lanes
         nt = nw * nl
-        regs = [[0] * 32 for _ in range(nt)]
-        pcs = [entry] * nt
-        live = [t < bdim for t in range(nt)]
+        st = BlockState(nt, entry, bdim)
+        # IPDOM base entry: all live lanes, no reconvergence pc.
+        st.stack = [[(sum(1 << l for l in range(nl) if st.live[w * nl + l]), None)]
+                    for w in range(nw)]
         rr = nw - 1
         while True:
             pick = None
             for k in range(1, nw + 1):
                 w = (rr + k) % nw
-                if any(live[w * nl:(w + 1) * nl]):
+                if any(st.live[w * nl:(w + 1) * nl]):
                     pick = w
                     break
             if pick is None:
                 return
             rr = pick
-            act = [l for l in range(nl) if live[pick * nl + l]]
-            self._step(pick, act, regs, pcs, live, bid, bdim, gdim, argp, stats, trace)
+            act = self._select(pick, st)
+            self._step(pick, act, st, bid, bdim, gdim, argp, stats, trace)
+
+    def _select(self, warp: int, st: "BlockState") -> list[int]:
+        """Lanes that issue next in this warp (D-08, D-22)."""
+        cfg = self.cfg
+        nl = cfg.num_lanes
+        base = warp * nl
+        live = [l for l in range(nl) if st.live[base + l]]
+        if not cfg.diverge:
+            return live
+        if cfg.reconv == "minsp":
+            key = {l: (15 - st.depth[base + l], st.pcs[base + l]) for l in live}
+            kmin = min(key.values())
+            return [l for l in live if key[l] == kmin]
+        stack = st.stack[warp]
+        while True:
+            mask, rpc = stack[-1]
+            elig = [l for l in live if mask >> l & 1 and st.pcs[base + l] != rpc]
+            if elig or len(stack) == 1:
+                break
+            stack.pop()   # every thread of the top entry reached its reconvergence pc
+        pmin = min(st.pcs[base + l] for l in elig)
+        return [l for l in elig if st.pcs[base + l] == pmin]
 
     def _csr(self, csr: int, warp: int, lane: int, bid, bdim, gdim, argp) -> int:
         cfg = self.cfg
@@ -283,10 +345,11 @@ class Machine:
             CSR_SP0: (LOCAL_BASE + (slot + 1) * cfg.stack_bytes) & MASK,
         }[csr]
 
-    def _step(self, warp, act, regs, pcs, live, bid, bdim, gdim, argp, stats, trace) -> None:
+    def _step(self, warp, act, st, bid, bdim, gdim, argp, stats, trace) -> None:
         cfg = self.cfg
         nl = cfg.num_lanes
-        pc = pcs[warp * nl + act[0]]   # v0: one PC per warp
+        base = warp * nl
+        pc = st.pcs[base + act[0]]   # all issuing lanes share this pc
         d = self.decode(pc)
 
         def fault(cause, lane=act[0]):
@@ -301,24 +364,28 @@ class Machine:
 
         results: dict[int, int] = {}
         stores: dict[int, tuple[int, int, int]] = {}
+        npc: dict[int, int] = {}
         taken: dict[int, bool] = {}
-        targets: dict[int, int] = {}
         mem_fault = None
         for lane in act:
-            r = regs[warp * nl + lane]
+            r = st.regs[base + lane]
             a, b = r[d.rs1], r[d.rs2]
             k = d.kind
+            npc[lane] = pc + 4
             if k == "lui":
                 results[lane] = d.imm
             elif k == "auipc":
                 results[lane] = (pc + d.imm) & MASK
             elif k == "jal":
                 results[lane] = pc + 4
+                npc[lane] = (pc + d.imm) & MASK
             elif k == "jalr":
                 results[lane] = pc + 4
-                targets[lane] = (a + d.imm) & MASK & ~1
+                npc[lane] = (a + d.imm) & MASK & ~1
             elif k == "branch":
                 taken[lane] = branch_taken(d.f3, a, b)
+                if taken[lane]:
+                    npc[lane] = (pc + d.imm) & MASK
             elif k == "opimm":
                 results[lane] = alu(d.f3, d.f3 == 5 and bool(d.f7 & 0x20), a, d.imm & MASK)
             elif k == "op":
@@ -345,31 +412,35 @@ class Machine:
         if mem_fault:
             fault(*mem_fault)
 
-        # Next PC (v0: uniform across the active lanes).
-        if d.kind == "branch":
-            nt = sum(taken.values())
-            if 0 < nt < len(act):
+        targets = sorted(set(npc.values()))
+        if not cfg.diverge:
+            # v0, v1: one PC per warp. A branch diverges when some, not all, lanes take it
+            # (also if both paths lead to pc + 4); a jalr diverges when the targets differ.
+            if d.kind == "branch" and 0 < sum(taken.values()) < len(act):
                 fault(DIVERGENCE)
-            npc = (pc + d.imm) & MASK if nt else pc + 4
-        elif d.kind == "jal":
-            npc = (pc + d.imm) & MASK
-        elif d.kind == "jalr":
-            t0 = targets[act[0]]
-            if any(targets[l] != t0 for l in act):
+            if d.kind == "jalr" and len(targets) > 1:
                 fault(DIVERGENCE)
-            npc = t0
-        else:
-            npc = pc + 4
         if d.kind != "exit":
-            if npc & 3:
-                fault(FETCH_MISALIGNED)
-            if npc >= 4 * cfg.imem_words:
-                fault(FETCH_ACCESS)
+            for lane in act:                      # lowest lane first
+                if npc[lane] & 3:
+                    fault(FETCH_MISALIGNED, lane)
+                if npc[lane] >= 4 * cfg.imem_words:
+                    fault(FETCH_ACCESS, lane)
+
+        # IPDOM: a divergent instruction pushes {active lanes, its reconvergence pc}.
+        if cfg.diverge and cfg.reconv == "ipdom" and len(targets) > 1:
+            rpc = (cfg.ipdom or {}).get(pc)
+            stack = st.stack[warp]
+            if rpc != stack[-1][1]:
+                if len(stack) >= IPDOM_DEPTH:
+                    fault(STACK_OVERFLOW)
+                stack.append((sum(1 << l for l in act), rpc))
 
         # Commit.
         size = d.f3 & 3
+        dd = depth_change(d)
         for lane in act:
-            t = warp * nl + lane
+            t = base + lane
             rd_print, wval, saddr, ssize, sdata = 0, 0, 0, 0, 0
             if d.kind == "load":
                 addr, phys = results[lane]
@@ -383,11 +454,12 @@ class Machine:
                 self.mem[phys:phys + nbytes] = sdata.to_bytes(nbytes, "little")
                 saddr, ssize = addr, nbytes
             if lane in results and d.rd != 0:
-                regs[t][d.rd] = results[lane] & MASK
+                st.regs[t][d.rd] = results[lane] & MASK
                 rd_print, wval = d.rd, results[lane] & MASK
-            pcs[t] = npc
+            st.pcs[t] = npc[lane]
+            st.depth[t] = min(15, max(0, st.depth[t] + dd))
             if d.kind == "exit":
-                live[t] = False
+                st.live[t] = False
             if trace is not None:
                 trace.append(f"{bid} {t} {pc:08x} {rd_print} {wval:08x} {saddr:08x} {ssize} "
                              f"{sdata:08x}")

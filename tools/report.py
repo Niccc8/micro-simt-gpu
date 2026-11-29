@@ -40,11 +40,15 @@ def vnum(v: str) -> int:
 def main() -> None:
     PLOTS.mkdir(parents=True, exist_ok=True)
     sim = latest(read("sim.csv"), lambda r: (r["version"], r["kernel"]))
-    syn = latest([r for r in read("synth.csv") if r["tool"] == "quartus"], lambda r: r["version"])
+    def scheme(r):
+        return " (ipdom)" if "reconv=ipdom" in r.get("config", "") else ""
+
+    syn = latest([r for r in read("synth.csv") if r["tool"] == "quartus"],
+                 lambda r: r["version"] + scheme(r))
     ysy = latest([r for r in read("synth.csv") if r["tool"] == "yosys"],
                  lambda r: (r["version"], r["top"]))
     board = latest(read("board.csv"), lambda r: (r["version"], r["kernel"]))
-    versions = sorted({v for v, _ in sim} | set(syn), key=vnum)
+    versions = sorted({v for v, _ in sim} | {v.split()[0] for v in syn}, key=vnum)
     kernels = sorted({k for _, k in sim})
 
     md = ["# MGPU results", "",
@@ -82,6 +86,22 @@ def main() -> None:
         md.append(f"| {k} | " + " | ".join(cells) + " |")
     md.append("")
 
+    div = sorted({k.split("[")[0] for _, k in sim if "[" in k})
+    if div:
+        md += ["## Divergence: SIMT efficiency by reconvergence scheme (sim)", "",
+               "SIMT efficiency = active-lane sum / (8 × warp instructions).", "",
+               "| Version | Kernel | MinSP-PC | IPDOM | MinSP-PC cycles | IPDOM cycles |",
+               "|---|---|---|---|---|---|"]
+        for v in versions:
+            for k in div:
+                a, b = sim.get((v, f"{k}[minsp]")), sim.get((v, f"{k}[ipdom]"))
+                if a or b:
+                    md.append(f"| {v} | {k} | {a['simt_eff'] if a else '—'} | "
+                              f"{b['simt_eff'] if b else '—'} | "
+                              f"{int(a['cycles']):,} | {int(b['cycles']):,} |" if a and b else
+                              f"| {v} | {k} | {a and a['simt_eff']} | {b and b['simt_eff']} | | |")
+        md.append("")
+
     causes = ("stall_mem", "stall_dep", "stall_wb", "idle")
     rows = [(v, k, r) for (v, k), r in sorted(sim.items(), key=lambda x: (vnum(x[0][0]), x[0][1]))
             if r.get("stall_mem") not in (None, "")]
@@ -102,7 +122,7 @@ def main() -> None:
     md += ["## Area and timing (synth)", "",
            "| Version | LEs | Registers | M9K | 9-bit multipliers | Fmax (MHz) | Yosys LUT4 (top) |",
            "|---|---|---|---|---|---|---|"]
-    for v in versions:
+    for v in sorted(set(versions) | set(syn), key=lambda x: (vnum(x.split()[0]), x)):
         q = syn.get(v)
         y = ysy.get((v, "mgpu_top"))
         if q or y:
@@ -143,7 +163,7 @@ def main() -> None:
     plt.close(fig)
 
     # Plot 2: area and Fmax trend.
-    qv = [v for v in versions if v in syn]
+    qv = [v for v in versions if v in syn]   # trend: the default (MinSP-PC) build
     if qv:
         fig, ax1 = plt.subplots(figsize=(7, 3.6))
         ax1.plot(qv, [int(syn[v]["le"]) for v in qv], "o-", label="LEs")

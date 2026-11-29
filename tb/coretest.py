@@ -33,13 +33,14 @@ def read_dump(path: Path, count_hw: int) -> bytes:
     return b"".join(v.to_bytes(2, "little") for v in vals[:count_hw])
 
 
-def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = None) -> dict:
+def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = None,
+        reconv: str = "minsp") -> dict:
     """Run on the ISA simulator and the RTL and compare everything. Returns the RTL result."""
     ref_trace: list[str] = []
     ref_fault = None
     stats = None
     try:
-        ref_outs, stats = M.run_isa(launch, version, ref_trace)
+        ref_outs, stats = M.run_isa(launch, version, ref_trace, reconv=reconv)
         launch.check(ref_outs)
     except mgpu_isa.Fault as f:
         ref_fault = f
@@ -61,7 +62,20 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
            "entry": launch.entry,
            "argp": launch.argp, "bdim": launch.bdim, "gdim": launch.gdim,
            "dump_lo": lo // 2, "dump_hi": (hi + 1) // 2 - 1,
-           "result": str(jobdir / "result.json")}
+           "result": str(jobdir / "result.json"),
+           "steps": [{"args": None if a is None else [int.from_bytes(a[i:i + 4], "little")
+                                                      for i in range(0, len(a), 4)],
+                      "bdim": b, "gdim": g} for a, b, g in launch.launches()],
+           "tab": []}
+    if reconv == "ipdom":
+        if launch.ipdom is None:
+            import ipdom
+            launch.ipdom = ipdom.build(launch.elf, version)
+        aw = launch.imem_aw
+        job["tab"] = [0] * ((img.text_bytes + 3) // 4)
+        for pc, rpc in launch.ipdom.items():
+            if rpc is not None and pc // 4 < len(job["tab"]):
+                job["tab"][pc // 4] = (1 << aw) | (rpc // 4)
     json.dump(job, open(jobdir / "job.json", "w"))
     for p in ("trace.txt", "result.json", "dump.hex"):
         (jobdir / p).unlink(missing_ok=True)
@@ -69,7 +83,8 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
             f"+sdram_dump={jobdir / 'dump.hex'}"]
     if backdoor:
         plus.append(f"+imem_load={jobdir / 'imem.hex'}")
-    sim.run("sim_top", "cocotb_core", parameters={"ImemAw": launch.imem_aw},
+    sim.run("sim_top", "cocotb_core",
+            parameters={"ImemAw": launch.imem_aw, "Reconv": int(reconv == "ipdom")},
             defines={"MGPU_TRACE": 1, "MGPU_SIM": 1}, plusargs=plus,
             env={"MGPU_JOB": str(jobdir / "job.json")})
     res = json.load(open(jobdir / "result.json"))
@@ -96,6 +111,6 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
     c = res["counters"]
     assert c["issued"] == stats.issued, f"issued: RTL {c['issued']} ISA {stats.issued}"
     assert c["lanes"] == stats.lanes, f"lanes: RTL {c['lanes']} ISA {stats.lanes}"
-    assert c["blocks"] == launch.gdim
+    assert c["blocks"] == sum(g for _, _, g in launch.launches())
     res["isa_stats"] = {"issued": stats.issued, "lanes": stats.lanes}
     return res

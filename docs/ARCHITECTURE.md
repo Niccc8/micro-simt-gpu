@@ -4,7 +4,7 @@ This document describes the MGPU hardware at the most recent tagged version.
 Each version adds one feature. docs/vN.md gives the plan and the results of version N.
 docs/SPEC.md is the specification of record.
 
-Current version: **v1** (pipelined and multithreaded, RV32M).
+Current version: **v2** (pipelined, multithreaded, RV32M, branch divergence).
 
 ## 1. System
 
@@ -53,6 +53,23 @@ The warps share one 7-stage pipeline. One warp instruction can start in every cy
 A warp is ready when it has live threads and no instruction in the pipeline or the LLU.
 This rule (one instruction in flight per warp) removes all data and control hazards. No forwarding and no branch prediction are necessary.
 A warp can issue again on the cycle after its W stage, so 7 ready warps keep the pipeline full.
+
+### 3.0a Divergence (v2)
+
+Each thread has its own PC and call depth. A warp has a registered issue PC and issue mask, which S reads.
+In X, each lane computes its own next PC. When an instruction commits (W, or the LLU writeback), the core:
+1. writes the next PC, the call depth and the live bit of each active lane;
+2. selects the warp's next issue PC and mask with a 3-level min-key tree (`mgpu_minkey`).
+
+Two selection schemes exist (parameter `Reconv`):
+
+| Scheme | Eligible lanes | Key |
+|---|---|---|
+| MinSP-PC (`Reconv = 0`) | all live lanes | {15 − call depth, PC} |
+| IPDOM (`Reconv = 1`) | live lanes of the top stack entry that are not at its reconvergence PC | PC |
+
+The IPDOM reconvergence PCs come from a table that `tools/ipdom.py` computes from the ELF; the host writes it at 0x0100_0000.
+The call depth follows the RISC-V return-address hints: a call (`jal`/`jalr` with rd = x1 or x5) adds 1, a return subtracts 1.
 
 ### 3.0 Long-latency unit
 

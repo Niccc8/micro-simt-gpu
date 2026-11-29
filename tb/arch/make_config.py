@@ -4,7 +4,9 @@ The configuration starts from the PicoRV32 example in riscv-arch-test (an unpriv
 CSR-less RV32 core) and changes what differs for MGPU:
   - extensions: I (v0), I + M (v1 onwards);
   - memory: code in IMEM at 0 (a 2 MB IMEM test build), data in GLOBAL at 0x8000_0000;
-  - halt: each thread writes 1 (pass) or 2 (fail) to RESULT + 4 * tid, then runs exit.
+  - halt: each thread writes 1 (pass) or 2 (fail) to RESULT + 4 * gid, then runs exit.
+    The runner launches 8 blocks of 8 threads (gid = bid * 8 + tid): blocks run one at a time
+    and the lanes of a warp run in lockstep, so the threads never race on the test's data.
 Usage: python3 make_config.py <riscv-arch-test dir> <output dir> <version>
 """
 import json
@@ -93,6 +95,9 @@ BS = "\\"   # one backslash: macro line continuation
 
 def halt(code: int) -> str:
     lines = ["  .insn i 0x73, 2, t0, x0, -832 ; /* csrr t0, tid (0xCC0) */",
+             "  .insn i 0x73, 2, t1, x0, -831 ; /* csrr t1, bid (0xCC1) */",
+             "  slli t1, t1, 3 ;",
+             "  add  t0, t0, t1 ;",
              "  slli t0, t0, 2 ;",
              f"  li   t1, {RESULT:#x} ;",
              "  add  t1, t1, t0 ;",

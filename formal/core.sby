@@ -1,5 +1,9 @@
 # Bounded check of the v1 pipeline invariants with any instruction stream (2 warps x 2 lanes).
 # Depth 60 covers a full divide (34 cycles) and its writeback slot.
+[tasks]
+minsp
+ipdom
+
 [options]
 mode bmc
 depth 60
@@ -8,7 +12,9 @@ depth 60
 smtbmc bitwuzla
 
 [script]
-read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_core.v core_fv.v
+read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_minkey.v mgpu_core.v core_fv.v
+minsp: chparam -set Reconv 0 core_fv
+ipdom: chparam -set Reconv 1 core_fv
 prep -top core_fv
 flatten
 # The 32-bit data registers do not affect the pipeline properties: free them.
@@ -30,5 +36,6 @@ setundef -anyseq
 ../rtl/core/mgpu_regfile.v
 ../rtl/core/mgpu_mul.v
 ../rtl/core/mgpu_div.v
+../rtl/core/mgpu_minkey.v
 ../rtl/core/mgpu_core.v
 core_fv.v

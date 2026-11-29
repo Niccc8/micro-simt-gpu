@@ -1,0 +1,140 @@
+----------------
+; Command Info ;
+----------------
+Report Timing: Found 1 setup paths (0 violated).  Worst case slack is 1.375 
+
+Tcl Command:
+    report_timing -setup -file critical_path_detail_mgpu_ipdom.txt -from_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}] -to_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}] -npaths 1 -detail path_only
+
+Options:
+    -from_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}] 
+    -to_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}] 
+    -setup 
+    -npaths 1 
+    -detail path_only 
+    -file {critical_path_detail_mgpu_ipdom.txt} 
+
+Delay Model:
+    Slow 1200mV 85C Model
+
++-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+; Summary of Paths                                                                                                                                                                                                                    ;
++-------+------------------------------------------------------+-------------------------------------------------------+----------------------------------+----------------------------------+--------------+------------+------------+
+; Slack ; From Node                                            ; To Node                                               ; Launch Clock                     ; Latch Clock                      ; Relationship ; Clock Skew ; Data Delay ;
++-------+------------------------------------------------------+-------------------------------------------------------+----------------------------------+----------------------------------+--------------+------------+------------+
+; 1.375 ; mgpu_top:u_mgpu|mgpu_core:u_core|fix_w[1]~3_OTERM455 ; mgpu_top:u_mgpu|mgpu_core:u_core|wpc_m[7][7]_OTERM235 ; u_pll|auto_generated|pll1|clk[0] ; u_pll|auto_generated|pll1|clk[0] ; 20.000       ; -0.009     ; 18.609     ;
++-------+------------------------------------------------------+-------------------------------------------------------+----------------------------------+----------------------------------+--------------+------------+------------+
+
+Path #1: Setup slack is 1.375 
+===============================================================================
++----------------------------------------------------------------------------+
+; Path Summary                                                               ;
++--------------------+-------------------------------------------------------+
+; Property           ; Value                                                 ;
++--------------------+-------------------------------------------------------+
+; From Node          ; mgpu_top:u_mgpu|mgpu_core:u_core|fix_w[1]~3_OTERM455  ;
+; To Node            ; mgpu_top:u_mgpu|mgpu_core:u_core|wpc_m[7][7]_OTERM235 ;
+; Launch Clock       ; u_pll|auto_generated|pll1|clk[0]                      ;
+; Latch Clock        ; u_pll|auto_generated|pll1|clk[0]                      ;
+; Data Arrival Time  ; 18.587                                                ;
+; Data Required Time ; 19.962                                                ;
+; Slack              ; 1.375                                                 ;
++--------------------+-------------------------------------------------------+
+
++-----------------------------------------------------------------------------------------+
+; Statistics                                                                              ;
++---------------------------+--------+-------+-------------+------------+--------+--------+
+; Property                  ; Value  ; Count ; Total Delay ; % of Total ; Min    ; Max    ;
++---------------------------+--------+-------+-------------+------------+--------+--------+
+; Setup Relationship        ; 20.000 ;       ;             ;            ;        ;        ;
+; Clock Skew                ; -0.009 ;       ;             ;            ;        ;        ;
+; Data Delay                ; 18.609 ;       ;             ;            ;        ;        ;
+; Number of Logic Levels    ;        ; 23    ;             ;            ;        ;        ;
+; Physical Delays           ;        ;       ;             ;            ;        ;        ;
+;  Arrival Path             ;        ;       ;             ;            ;        ;        ;
+;   Clock                   ;        ;       ;             ;            ;        ;        ;
+;    Clock Network (Lumped) ;        ; 1     ; -0.022      ;            ; -0.022 ; -0.022 ;
+;   Data                    ;        ;       ;             ;            ;        ;        ;
+;    IC                     ;        ; 24    ; 12.144      ; 65         ; 0.000  ; 0.923  ;
+;    Cell                   ;        ; 25    ; 6.258       ; 34         ; 0.000  ; 0.404  ;
+;    uTco                   ;        ; 1     ; 0.207       ; 1          ; 0.207  ; 0.207  ;
+;  Required Path            ;        ;       ;             ;            ;        ;        ;
+;   Clock                   ;        ;       ;             ;            ;        ;        ;
+;    Clock Network (Lumped) ;        ; 1     ; -0.031      ;            ; -0.031 ; -0.031 ;
++---------------------------+--------+-------+-------------+------------+--------+--------+
+Note: Negative delays are omitted from totals when calculating percentages
+
++-----------------------------------------------------------------------------------------------------------------------+
+; Data Arrival Path                                                                                                     ;
++----------+----------+----+------+--------+--------------------+-------------------------------------------------------+
+; Total    ; Incr     ; RF ; Type ; Fanout ; Location           ; Element                                               ;
++----------+----------+----+------+--------+--------------------+-------------------------------------------------------+
+; 0.000    ; 0.000    ;    ;      ;        ;                    ; launch edge time                                      ;
+; -0.022   ; -0.022   ;    ;      ;        ;                    ; clock path                                            ;
+;   -0.022 ;   -0.022 ; R  ;      ;        ;                    ; clock network delay                                   ;
+; 18.587   ; 18.609   ;    ;      ;        ;                    ; data path                                             ;
+;   0.185  ;   0.207  ;    ; uTco ; 1      ; FF_X19_Y14_N9      ; mgpu_top:u_mgpu|mgpu_core:u_core|fix_w[1]~3_OTERM455  ;
+;   0.185  ;   0.000  ; FF ; CELL ; 1      ; FF_X19_Y14_N9      ; u_mgpu|u_core|fix_w[1]~3_NEW_REG454|q                 ;
+;   0.741  ;   0.556  ; FF ; IC   ; 1      ; LCCOMB_X18_Y14_N12 ; u_mgpu|u_core|fix_w[1]~5|datab                        ;
+;   1.145  ;   0.404  ; FF ; CELL ; 1      ; LCCOMB_X18_Y14_N12 ; u_mgpu|u_core|fix_w[1]~5|combout                      ;
+;   1.379  ;   0.234  ; FF ; IC   ; 1      ; LCCOMB_X18_Y14_N18 ; u_mgpu|u_core|f_slot_q[4]~1|datad                     ;
+;   1.510  ;   0.131  ; FF ; CELL ; 810    ; LCCOMB_X18_Y14_N18 ; u_mgpu|u_core|f_slot_q[4]~1|combout                   ;
+;   2.428  ;   0.918  ; FF ; IC   ; 1      ; LCCOMB_X18_Y15_N22 ; u_mgpu|u_core|Mux314~0|datac                          ;
+;   2.731  ;   0.303  ; FF ; CELL ; 1      ; LCCOMB_X18_Y15_N22 ; u_mgpu|u_core|Mux314~0|combout                        ;
+;   3.454  ;   0.723  ; FF ; IC   ; 1      ; LCCOMB_X17_Y16_N6  ; u_mgpu|u_core|Mux314~1|datad                          ;
+;   3.585  ;   0.131  ; FF ; CELL ; 2      ; LCCOMB_X17_Y16_N6  ; u_mgpu|u_core|Mux314~1|combout                        ;
+;   3.886  ;   0.301  ; FF ; IC   ; 1      ; LCCOMB_X17_Y16_N10 ; u_mgpu|u_core|Equal73~0|dataa                         ;
+;   4.288  ;   0.402  ; FF ; CELL ; 1      ; LCCOMB_X17_Y16_N10 ; u_mgpu|u_core|Equal73~0|combout                       ;
+;   4.577  ;   0.289  ; FF ; IC   ; 1      ; LCCOMB_X17_Y16_N30 ; u_mgpu|u_core|Equal73~4|dataa                         ;
+;   4.979  ;   0.402  ; FR ; CELL ; 1      ; LCCOMB_X17_Y16_N30 ; u_mgpu|u_core|Equal73~4|combout                       ;
+;   5.719  ;   0.740  ; RR ; IC   ; 1      ; LCCOMB_X16_Y14_N24 ; u_mgpu|u_core|push~0|dataa                            ;
+;   6.112  ;   0.393  ; RF ; CELL ; 1      ; LCCOMB_X16_Y14_N24 ; u_mgpu|u_core|push~0|combout                          ;
+;   6.347  ;   0.235  ; FF ; IC   ; 1      ; LCCOMB_X16_Y14_N10 ; u_mgpu|u_core|push~1|datad                            ;
+;   6.478  ;   0.131  ; FF ; CELL ; 190    ; LCCOMB_X16_Y14_N10 ; u_mgpu|u_core|push~1|combout                          ;
+;   7.332  ;   0.854  ; FF ; IC   ; 1      ; LCCOMB_X16_Y11_N6  ; u_mgpu|u_core|top[17]~9|datac                         ;
+;   7.635  ;   0.303  ; FF ; CELL ; 8      ; LCCOMB_X16_Y11_N6  ; u_mgpu|u_core|top[17]~9|combout                       ;
+;   8.003  ;   0.368  ; FF ; IC   ; 1      ; LCCOMB_X16_Y11_N0  ; u_mgpu|u_core|eligible~14|dataa                       ;
+;   8.405  ;   0.402  ; FR ; CELL ; 1      ; LCCOMB_X16_Y11_N0  ; u_mgpu|u_core|eligible~14|combout                     ;
+;   8.610  ;   0.205  ; RR ; IC   ; 1      ; LCCOMB_X16_Y11_N22 ; u_mgpu|u_core|eligible~15|datad                       ;
+;   8.776  ;   0.166  ; RR ; CELL ; 1      ; LCCOMB_X16_Y11_N22 ; u_mgpu|u_core|eligible~15|combout                     ;
+;   9.526  ;   0.750  ; RR ; IC   ; 1      ; LCCOMB_X17_Y14_N30 ; u_mgpu|u_core|elig_top[0]~3|datad                     ;
+;   9.671  ;   0.145  ; RF ; CELL ; 2      ; LCCOMB_X17_Y14_N30 ; u_mgpu|u_core|elig_top[0]~3|combout                   ;
+;   10.286 ;   0.615  ; FF ; IC   ; 1      ; LCCOMB_X16_Y13_N30 ; u_mgpu|u_core|pop~0|datac                             ;
+;   10.565 ;   0.279  ; FR ; CELL ; 1      ; LCCOMB_X16_Y13_N30 ; u_mgpu|u_core|pop~0|combout                           ;
+;   10.766 ;   0.201  ; RR ; IC   ; 1      ; LCCOMB_X16_Y13_N24 ; u_mgpu|u_core|pop|datac                               ;
+;   11.071 ;   0.305  ; RR ; CELL ; 151    ; LCCOMB_X16_Y13_N24 ; u_mgpu|u_core|pop|combout                             ;
+;   11.519 ;   0.448  ; RR ; IC   ; 1      ; LCCOMB_X17_Y13_N4  ; u_mgpu|u_core|elig[0]~13|datad                        ;
+;   11.685 ;   0.166  ; RR ; CELL ; 9      ; LCCOMB_X17_Y13_N4  ; u_mgpu|u_core|elig[0]~13|combout                      ;
+;   12.374 ;   0.689  ; RR ; IC   ; 1      ; LCCOMB_X14_Y13_N30 ; u_mgpu|u_core|u_minkey|mask_o[6]~0|datac              ;
+;   12.658 ;   0.284  ; RF ; CELL ; 1      ; LCCOMB_X14_Y13_N30 ; u_mgpu|u_core|u_minkey|mask_o[6]~0|combout            ;
+;   12.899 ;   0.241  ; FF ; IC   ; 1      ; LCCOMB_X14_Y13_N24 ; u_mgpu|u_core|u_minkey|mask_o[6]~2|datac              ;
+;   13.202 ;   0.303  ; FF ; CELL ; 9      ; LCCOMB_X14_Y13_N24 ; u_mgpu|u_core|u_minkey|mask_o[6]~2|combout            ;
+;   14.115 ;   0.913  ; FF ; IC   ; 1      ; LCCOMB_X20_Y13_N30 ; u_mgpu|u_core|u_minkey|min_o[4]~4|datac               ;
+;   14.418 ;   0.303  ; FF ; CELL ; 12     ; LCCOMB_X20_Y13_N30 ; u_mgpu|u_core|u_minkey|min_o[4]~4|combout             ;
+;   14.746 ;   0.328  ; FF ; IC   ; 1      ; LCCOMB_X20_Y13_N14 ; u_mgpu|u_core|u_minkey|min_o[4]~50|datac              ;
+;   15.044 ;   0.298  ; FF ; CELL ; 11     ; LCCOMB_X20_Y13_N14 ; u_mgpu|u_core|u_minkey|min_o[4]~50|combout            ;
+;   15.555 ;   0.511  ; FF ; IC   ; 1      ; LCCOMB_X19_Y13_N22 ; u_mgpu|u_core|u_minkey|min_o[7]~35|datac              ;
+;   15.836 ;   0.281  ; FR ; CELL ; 1      ; LCCOMB_X19_Y13_N22 ; u_mgpu|u_core|u_minkey|min_o[7]~35|combout            ;
+;   16.248 ;   0.412  ; RR ; IC   ; 1      ; LCCOMB_X18_Y13_N0  ; u_mgpu|u_core|u_minkey|min_o[7]~37|datad              ;
+;   16.414 ;   0.166  ; RR ; CELL ; 1      ; LCCOMB_X18_Y13_N0  ; u_mgpu|u_core|u_minkey|min_o[7]~37|combout            ;
+;   17.337 ;   0.923  ; RR ; IC   ; 1      ; LCCOMB_X21_Y15_N0  ; u_mgpu|u_core|wpc_m[2][7]~7|datad                     ;
+;   17.503 ;   0.166  ; RR ; CELL ; 8      ; LCCOMB_X21_Y15_N0  ; u_mgpu|u_core|wpc_m[2][7]~7|combout                   ;
+;   18.193 ;   0.690  ; RR ; IC   ; 1      ; LCCOMB_X23_Y15_N0  ; u_mgpu|u_core|wpc_m[7][7]_OTERM235~feeder|datac       ;
+;   18.498 ;   0.305  ; RR ; CELL ; 1      ; LCCOMB_X23_Y15_N0  ; u_mgpu|u_core|wpc_m[7][7]_OTERM235~feeder|combout     ;
+;   18.498 ;   0.000  ; RR ; IC   ; 1      ; FF_X23_Y15_N1      ; u_mgpu|u_core|wpc_m[7][7]_NEW_REG234|d                ;
+;   18.587 ;   0.089  ; RR ; CELL ; 1      ; FF_X23_Y15_N1      ; mgpu_top:u_mgpu|mgpu_core:u_core|wpc_m[7][7]_OTERM235 ;
++----------+----------+----+------+--------+--------------------+-------------------------------------------------------+
+
++------------------------------------------------------------------------------------------------------------------+
+; Data Required Path                                                                                               ;
++----------+----------+----+------+--------+---------------+-------------------------------------------------------+
+; Total    ; Incr     ; RF ; Type ; Fanout ; Location      ; Element                                               ;
++----------+----------+----+------+--------+---------------+-------------------------------------------------------+
+; 20.000   ; 20.000   ;    ;      ;        ;               ; latch edge time                                       ;
+; 19.969   ; -0.031   ;    ;      ;        ;               ; clock path                                            ;
+;   19.969 ;   -0.031 ; R  ;      ;        ;               ; clock network delay                                   ;
+; 19.949   ; -0.020   ;    ;      ;        ;               ; clock uncertainty                                     ;
+; 19.962   ; 0.013    ;    ; uTsu ; 1      ; FF_X23_Y15_N1 ; mgpu_top:u_mgpu|mgpu_core:u_core|wpc_m[7][7]_OTERM235 ;
++----------+----------+----+------+--------+---------------+-------------------------------------------------------+
+
+

@@ -71,16 +71,21 @@ def collect_sim(tools: dict) -> None:
     import mgpulib as M
     import sim
     rows = []
-    for name, fn in M.BENCHMARKS.items():
+    runs = [(name, fn, "minsp", name) for name, fn in M.BENCHMARKS.items()]
+    if VERSION >= 2:
+        runs += [(name, fn, r, f"{name}[{r}]") for name, fn in M.DIVERGENT.items()
+                 for r in ("minsp", "ipdom")]
+    for name, fn, reconv, label in runs:
         launch = fn(VERSION)
         seed = sim.pick_seed()
         os.environ["MGPU_SEED"] = str(seed)
-        res = coretest.run(launch, VERSION, name)
+        res = coretest.run(launch, VERSION, label, reconv=reconv)
         c = res["counters"]
         cyc, iss = c["cycles"], c["issued"]
         rows.append({**base_row(tools), "seed": seed,
-                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz",
-                     "kernel": name, "size": json.dumps(launch.meta), "bdim": launch.bdim,
+                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz"
+                               + (f" reconv={reconv}" if VERSION >= 2 else ""),
+                     "kernel": label, "size": json.dumps(launch.meta), "bdim": launch.bdim,
                      "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
                      "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],
                      "dram_rd_bytes": c["dram_rd_bytes"], "dram_wr_bytes": c["dram_wr_bytes"],
@@ -91,14 +96,16 @@ def collect_sim(tools: dict) -> None:
                      **{k: c.get(k, "") for k in ("stall_mem", "stall_dep", "stall_wb", "idle",
                                                   "replays")},
                      "source": "sim"})
-        print(f"{name}: {cyc} cycles, {cyc / iss:.2f} cycles/instr")
+        print(f"{label}: {cyc} cycles, {cyc / iss:.2f} cycles/instr, "
+              f"SIMT efficiency {c['lanes'] / (8 * iss):.3f}")
     append(OUT / "sim.csv", rows)
 
 
-def quartus_row(tools: dict) -> dict | None:
-    fit = QDIR / "mgpu.fit.summary"
-    sta = QDIR / "mgpu.sta.rpt"
-    fitrpt = QDIR / "mgpu.fit.rpt"
+def quartus_row(tools: dict, rev: str = "mgpu", qdir: Path = QDIR,
+                reconv: str = "") -> dict | None:
+    fit = qdir / f"{rev}.fit.summary"
+    sta = qdir / f"{rev}.sta.rpt"
+    fitrpt = qdir / f"{rev}.fit.rpt"
     if not (fit.exists() and sta.exists()):
         return None
     s = fit.read_text(errors="replace")
@@ -109,8 +116,8 @@ def quartus_row(tools: dict) -> dict | None:
     m9k = re.search(r";\s*M9Ks\s*;\s*(\d+)\s*/", fitrpt.read_text(errors="replace")) if fitrpt.exists() else None
     qver = re.search(r"Quartus Prime Version\s*:\s*(.*)", s)
     return {**base_row(tools), "quartus": qver.group(1).strip() if qver else "n/a",
-            "tool": "quartus", "top": "de10lite_top", "device": "10M50DAF484C7G",
-            "config": "warps=8 lanes=8 imem=8KB",
+            "tool": "quartus", "top": f"de10lite_top/{rev}", "device": "10M50DAF484C7G",
+            "config": "warps=8 lanes=8 imem=8KB" + (f" reconv={reconv}" if reconv else ""),
             "le": num(r"Total logic elements\s*:\s*([\d,]+)", s),
             "registers": num(r"Total registers\s*:\s*([\d,]+)", s),
             "memory_bits": num(r"Total memory bits\s*:\s*([\d,]+)", s),
@@ -122,9 +129,13 @@ def quartus_row(tools: dict) -> dict | None:
 
 def collect_synth(tools: dict) -> None:
     rows = []
-    q = quartus_row(tools)
+    q = quartus_row(tools, reconv="minsp" if VERSION >= 2 else "")
     if q:
         rows.append(q)
+    if VERSION >= 2:
+        qi = quartus_row(tools, "mgpu_ipdom", QDIR.parent / "output_files_ipdom", "ipdom")
+        if qi:
+            rows.append(qi)
     for top in ("mgpu_top", "mgpu_core"):
         y = json.loads(sh(["python3", str(ROOT / "synth/yosys_area.py"), top]).splitlines()[-1])
         r = {k: "" for k in (q or {})} if q else {}

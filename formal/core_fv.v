@@ -3,7 +3,9 @@
 // The solver chooses every instruction word, every grant and every memory response, within
 // the memory protocol: one response per granted request, never a response without one.
 // The properties are the immediate assertions inside mgpu_core (`ifdef FORMAL).
-module core_fv (
+module core_fv #(
+  parameter integer Reconv = 0
+) (
   input wire         clk_i,
   input wire         rst_ni,
   input wire         start_i,
@@ -25,11 +27,12 @@ module core_fv (
   wire [3:0]  ev_lanes;
   wire        ev_issue, ev_mem, ev_sm, ev_sd, ev_sw, ev_idle, ev_rep;
 
-  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4)) u_dut (
+  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
     .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
     .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
     .fault_slot_o (fault_slot), .imem_addr_o (imem_addr), .imem_rdata_i (imem_rdata_i),
+    .tab_we_i (1'b0), .tab_waddr_i (4'd0), .tab_wdata_i (5'd0),
     .mem_req_o (mem_req), .mem_we_o (mem_we), .mem_line_o (mem_line),
     .mem_wdata_o (mem_wdata), .mem_wmask_o (mem_wmask), .mem_gnt_i (mem_gnt_i),
     .mem_rvalid_i (mem_rvalid_i), .mem_rdata_i (mem_rdata_i),

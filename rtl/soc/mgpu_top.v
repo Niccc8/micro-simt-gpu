@@ -7,17 +7,19 @@
 //              rx_*/tx_*: host byte stream. sd_*: SDRAM pins with split DQ.
 //              status_o: {fault, done, busy}.
 // Latency:     See the submodules.
-// Assumptions: One clock domain (D-05). Host bus regions: 0x0 IMEM (write only),
-//              0x8 SDRAM, 0xF control registers. Other host addresses read 0 and ignore writes.
+// Assumptions: One clock domain (D-05). Host bus regions: 0x0000_0000 IMEM (write only),
+//              0x0100_0000 IPDOM table (write only, one entry per IMEM word), 0x8 SDRAM,
+//              0xF control registers. Other host addresses read 0 and ignore writes.
 module mgpu_top #(
-  parameter integer Version    = 1,
+  parameter integer Version    = 2,
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
   parameter integer ClkKhz     = 50000,
   parameter integer InitCycles = 10000,
   parameter integer RdExtra    = 0,
-  parameter integer ImemAw     = 11    // IMEM words = 2^ImemAw (11: 8 KB)
+  parameter integer ImemAw     = 11,   // IMEM words = 2^ImemAw (11: 8 KB)
+  parameter integer Reconv     = 0     // 0 MinSP-PC, 1 IPDOM stack (v2)
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -125,6 +127,7 @@ module mgpu_top #(
   wire [31:0] imem_rdata;
   wire        imem_we = to_other && bus_we && bus_addr[31:ImemAw+2] == {(30-ImemAw){1'b0}} &&
                         !other_ack_q;
+  wire        tab_we  = to_other && bus_we && bus_addr[31:24] == 8'h01 && !other_ack_q;
 
   // SimImemLoad: simulation can fill IMEM from +imem_load=<file> (large compliance programs).
   ram_sdp #(.Width(32), .Depth(1 << ImemAw), .SimImemLoad(1)) u_imem (
@@ -145,7 +148,7 @@ module mgpu_top #(
   wire [15:0]  core_wmask;
 
   mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes),
-              .ImemAw(ImemAw)) u_core (
+              .ImemAw(ImemAw), .Reconv(Reconv)) u_core (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
     .start_i       (core_start),
@@ -161,6 +164,9 @@ module mgpu_top #(
     .fault_slot_o  (fault_slot),
     .imem_addr_o   (imem_raddr),
     .imem_rdata_i  (imem_rdata),
+    .tab_we_i      (tab_we),
+    .tab_waddr_i   (bus_addr[ImemAw+1:2]),
+    .tab_wdata_i   (bus_wdata[ImemAw:0]),
     .mem_req_o     (core_req),
     .mem_we_o      (core_we),
     .mem_line_o    (core_line),

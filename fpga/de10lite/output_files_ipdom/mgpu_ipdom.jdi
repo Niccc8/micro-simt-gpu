@@ -1,0 +1,69 @@
+<sld_project_info>
+  <project>
+    <hash md5_digest_80b="199d8e3aca01bbdf3621"/>
+  </project>
+  <file_info>
+    <file device="10M50DAF484C7G" path="mgpu_ipdom.sof" usercode="0xFFFFFFFF"/>
+  </file_info>
+  <hub_info hub_ir_width="4" ir_width="1" node_addr_width="1" node_count="1"/>
+  <node_info>
+    <node hpath="alt_jtag_atlantic:u_jtag" instance_id="0" mfg_id="110" node_id="128" sld_node_info="0xC006E00" version="1">
+      <parameters>
+        <parameter name="INSTANCE_ID" type="dec" value="0"/>
+        <parameter name="SLD_NODE_INFO" type="ubin" value="00001100000000000110111000000000"/>
+        <parameter name="SLD_AUTO_INSTANCE_INDEX" type="string" value="YES"/>
+        <parameter name="LOG2_TXFIFO_DEPTH" type="dec" value="12"/>
+        <parameter name="LOG2_RXFIFO_DEPTH" type="dec" value="12"/>
+        <parameter name="RESERVED" type="dec" value="0"/>
+        <parameter name="DATA_WIDTH" type="dec" value="8"/>
+        <parameter name="SCAN_LENGTH" type="dec" value="11"/>
+      </parameters>
+      <inputs>
+        <port name="clk" source="altpll:u_pll|clk[0]"/>
+        <port name="rst_n" source="rst_sync_q[1]"/>
+        <port name="r_val" source="mgpu_top:u_mgpu|tx_valid_o"/>
+        <port name="r_dat[0]" source="mgpu_top:u_mgpu|tx_data_o[0]"/>
+        <port name="r_dat[1]" source="mgpu_top:u_mgpu|tx_data_o[1]"/>
+        <port name="r_dat[2]" source="mgpu_top:u_mgpu|tx_data_o[2]"/>
+        <port name="r_dat[3]" source="mgpu_top:u_mgpu|tx_data_o[3]"/>
+        <port name="r_dat[4]" source="mgpu_top:u_mgpu|tx_data_o[4]"/>
+        <port name="r_dat[5]" source="mgpu_top:u_mgpu|tx_data_o[5]"/>
+        <port name="r_dat[6]" source="mgpu_top:u_mgpu|tx_data_o[6]"/>
+        <port name="r_dat[7]" source="mgpu_top:u_mgpu|tx_data_o[7]"/>
+        <port name="t_dav" source="mgpu_top:u_mgpu|rx_ready_o"/>
+        <port name="jtag.bp.u_jtag_raw_tck" source="jtag.bp.u_jtag_raw_tck"/>
+        <port name="jtag.bp.u_jtag_tdi" source="jtag.bp.u_jtag_tdi"/>
+        <port name="jtag.bp.u_jtag_jtag_state_rti" source="jtag.bp.u_jtag_jtag_state_rti"/>
+        <port name="jtag.bp.u_jtag_usr1" source="jtag.bp.u_jtag_usr1"/>
+        <port name="jtag.bp.u_jtag_clr" source="jtag.bp.u_jtag_clr"/>
+        <port name="jtag.bp.u_jtag_ena" source="jtag.bp.u_jtag_ena"/>
+        <port name="jtag.bp.u_jtag_ir_in_0_" source="jtag.bp.u_jtag_ir_in_0_"/>
+        <port name="jtag.bp.u_jtag_jtag_state_cdr" source="jtag.bp.u_jtag_jtag_state_cdr"/>
+        <port name="jtag.bp.u_jtag_jtag_state_sdr" source="jtag.bp.u_jtag_jtag_state_sdr"/>
+        <port name="jtag.bp.u_jtag_jtag_state_udr" source="jtag.bp.u_jtag_jtag_state_udr"/>
+      </inputs>
+      <outputs>
+        <port name="r_ena"/>
+        <port name="t_ena"/>
+        <port name="t_dat[0]"/>
+        <port name="t_dat[1]"/>
+        <port name="t_dat[2]"/>
+        <port name="t_dat[3]"/>
+        <port name="t_dat[4]"/>
+        <port name="t_dat[5]"/>
+        <port name="t_dat[6]"/>
+        <port name="t_dat[7]"/>
+        <port name="jtag.bp.u_jtag_tdo"/>
+        <port name="jtag.bp.u_jtag_ir_out_0_"/>
+      </outputs>
+    </node>
+  </node_info>
+  <sld_infos>
+    <sld_info hpath="sld_hub:auto_hub|alt_sld_fab:\instrumentation_fabric_with_node_gen:instrumentation_fabric" library="alt_sld_fab" name="instrumentation_fabric">
+      <assignment_values>
+        <assignment_value text="QSYS_NAME alt_sld_fab HAS_SOPCINFO 1"/>
+      </assignment_values>
+      <parameters/>
+    </sld_info>
+  </sld_infos>
+</sld_project_info>

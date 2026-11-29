@@ -103,6 +103,13 @@ class Launch:
     entry: int = 0
     meta: dict = field(default_factory=dict)
     imem_aw: int = 11          # IMEM words = 2^imem_aw (compliance builds use more)
+    # Several launches in order (for example the stages of a sort). Each step writes its own
+    # argument block at argp, then launches with its bdim and gdim. Empty: one launch.
+    steps: list[tuple[bytes, int, int]] = field(default_factory=list)
+    ipdom: dict | None = None  # reconvergence table, filled by run_* for the IPDOM scheme
+
+    def launches(self) -> list[tuple[bytes | None, int, int]]:
+        return self.steps or [(None, self.bdim, self.gdim)]
 
 
 class Heap:
@@ -215,18 +222,94 @@ def alu_long(version: int) -> Launch:
     return launch
 
 
+def mandel_ref(x0, y0, dx, dy, w, h, max_iter) -> np.ndarray:
+    """Exact model of mandelbrot_i.c (20.12 fixed point, arithmetic shifts)."""
+    px = np.arange(w * h, dtype=np.int64)
+    cx = x0 + (px % w) * dx
+    cy = y0 + (px // w) * dy
+    x = np.zeros_like(cx)
+    y = np.zeros_like(cx)
+    it = np.zeros_like(cx)
+    alive = np.ones(len(cx), bool)
+    for _ in range(max_iter):
+        x2, y2 = (x * x) >> 12, (y * y) >> 12
+        alive &= (x2 + y2) <= (4 << 12)
+        y = np.where(alive, ((x * y) >> 11) + cy, y)
+        x = np.where(alive, x2 - y2 + cx, x)
+        it += alive
+    return it.astype(np.uint8)
+
+
+def mandelbrot_i(version: int, w: int = 64, h: int = 48, max_iter: int = 64,
+                 bdim: int = 64) -> Launch:
+    log2w = w.bit_length() - 1
+    assert 1 << log2w == w
+    x0, y0 = int(-2.0 * 4096), int(-1.25 * 4096)
+    dx, dy = int(2.5 * 4096) // w, int(2.5 * 4096) // h
+    heap = Heap()
+    out = heap.zeros(w * h)
+    ref = mandel_ref(x0, y0, dx, dy, w, h, max_iter)
+
+    def check(outs):
+        _expect("mandelbrot_i.out", np.frombuffer(outs["out"], np.uint8), ref)
+
+    return Launch("mandelbrot_i", build_kernel("sw/kernels/mandelbrot_i.c", version), bdim,
+                  (w * h + bdim - 1) // bdim,
+                  heap.items + [(ARGS_ADDR, args_bytes(x0, y0, dx, dy, log2w, w * h,
+                                                       max_iter, out))],
+                  {"out": (out, w * h)}, check, meta={"w": w, "h": h, "max_iter": max_iter})
+
+
+def bitonic(version: int, n: int = 1024, seed: int = 5, bdim: int = 64) -> Launch:
+    assert n & (n - 1) == 0
+    rng = np.random.default_rng(seed)
+    keys = rng.integers(-2**31, 2**31, n, dtype=np.int64).astype(np.int32)
+    heap = Heap()
+    ka = heap.put(keys)
+    steps = []
+    k = 2
+    while k <= n:
+        j = k // 2
+        while j >= 1:
+            steps.append((args_bytes(ka, j, k), bdim, n // bdim))
+            j //= 2
+        k *= 2
+
+    def check(outs):
+        _expect("bitonic.keys", np.frombuffer(outs["keys"], np.int32), np.sort(keys))
+
+    return Launch("bitonic", build_kernel("sw/kernels/bitonic.c", version), bdim, n // bdim,
+                  heap.items, {"keys": (ka, 4 * n)}, check, steps=steps,
+                  meta={"n": n, "launches": len(steps)})
+
+
 BENCHMARKS = {"saxpy_i": saxpy_i, "matmul_i": matmul_i, "matadd_i": matadd_i,
               "alu_loop": alu_loop, "alu_long": alu_long}
+DIVERGENT = {"mandelbrot_i": mandelbrot_i, "bitonic": bitonic}   # v2 onwards
 
 
 # ---- ISA simulator runner --------------------------------------------------------------
-def run_isa(launch: Launch, version: int, trace: list | None = None):
-    """Run a Launch on the ISA simulator. Returns (outputs, stats)."""
-    m = mgpu_isa.Machine(mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw))
+def run_isa(launch: Launch, version: int, trace: list | None = None, reconv: str = "minsp"):
+    """Run a Launch on the ISA simulator. Returns (outputs, stats summed over launches)."""
+    if reconv == "ipdom" and launch.ipdom is None:
+        import ipdom
+        launch.ipdom = ipdom.build(launch.elf, version)
+    cfg = mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw, reconv=reconv,
+                          ipdom=launch.ipdom)
+    m = mgpu_isa.Machine(cfg)
     img = load_elf(launch.elf, 1 << launch.imem_aw)
     m.load_imem(img.imem)
     for addr, data in img.segments + launch.inputs:
         m.write_global(addr, data)
-    stats = m.launch(launch.entry, launch.argp, launch.bdim, launch.gdim, trace)
+    total = mgpu_isa.Stats()
+    for args, bdim, gdim in launch.launches():
+        if args is not None:
+            m.write_global(launch.argp, args)
+        st = m.launch(launch.entry, launch.argp, bdim, gdim, trace)
+        total.issued += st.issued
+        total.lanes += st.lanes
+        total.blocks += st.blocks
+        for k, v in st.by_class.items():
+            total.by_class[k] = total.by_class.get(k, 0) + v
     outs = {k: m.read_global(a, n) for k, (a, n) in launch.outputs.items()}
-    return outs, stats
+    return outs, total

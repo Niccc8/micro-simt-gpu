@@ -110,7 +110,7 @@ Each thread has a PC and a 4-bit call-depth counter.
 Each cycle the warp issues the instruction of the threads with the smallest key {15 − depth, PC}. This is MinSP-PC (Collange).
 `jal`/`jalr` with rd ∈ {x1, x5} increment the depth. `jalr` with rs1 ∈ {x1, x5} and rd = x0 decrement it.
 Writeback computes the next key and mask per warp, off the fetch path.
-v2 also builds an IPDOM stack variant. Its reconvergence PCs come from a side table that the ELF post-pass makes **[Δ D-22, G8]**.
+v2 also builds an IPDOM stack variant (parameter `Reconv = 1`). Its reconvergence PCs come from a side table that the ELF post-pass makes **[Δ D-22, G8]**. A stack entry holds {mask, reconvergence pc}; the lowest-PC lanes of the top entry issue **[Δ D-22a]**. The host writes the table at 0x0100_0000.
 Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 
 ### 5.3 Memory system

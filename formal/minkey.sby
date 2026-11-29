@@ -1,0 +1,15 @@
+# The min-key selector (MinSP-PC and IPDOM) always picks a minimum. Combinational: a
+# depth-1 proof covers every input.
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read_verilog -formal mgpu_minkey.v
+prep -top mgpu_minkey
+
+[files]
+../rtl/core/mgpu_minkey.v

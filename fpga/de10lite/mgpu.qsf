@@ -19,6 +19,7 @@ set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_decode.v
 set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_regfile.v
 set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_mul.v
 set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_div.v
+set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_minkey.v
 set_global_assignment -name VERILOG_FILE ../../rtl/core/mgpu_core.v
 set_global_assignment -name VERILOG_FILE ../../rtl/mem/sdram_ctrl.v
 set_global_assignment -name VERILOG_FILE ../../rtl/mem/mem_arb.v

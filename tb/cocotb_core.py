@@ -21,16 +21,27 @@ async def run_kernel(dut):
     dut.dump_hi_i.value = job["dump_hi"]
     await start(dut)
     await host.write(0, job["imem"])
-    for name in ("entry", "argp", "bdim", "gdim"):
-        await host.set_reg(name, job[name])
-    await host.set_reg("ctrl", 1)
-    waited = 0
-    while not (int(dut.status_o.value) & 0b110):
-        await ClockCycles(dut.clk_i, 256)
-        waited += 256
-        assert waited < job.get("max_cycles", 50_000_000), "kernel timeout"
-    status = await host.reg("status")
-    res = {"status": status, "counters": await host.counters()}
+    if job.get("tab"):
+        await host.write(0x0100_0000, job["tab"])     # IPDOM reconvergence table
+    total: dict[str, int] = {}
+    for step in job.get("steps") or [{"args": None, "bdim": job["bdim"], "gdim": job["gdim"]}]:
+        if step["args"] is not None:
+            await host.write(job["argp"], step["args"])
+        for name, value in (("entry", job["entry"]), ("argp", job["argp"]),
+                            ("bdim", step["bdim"]), ("gdim", step["gdim"])):
+            await host.set_reg(name, value)
+        await host.set_reg("ctrl", 1)
+        waited = 0
+        while not (int(dut.status_o.value) & 0b110):
+            await ClockCycles(dut.clk_i, 256)
+            waited += 256
+            assert waited < job.get("max_cycles", 50_000_000), "kernel timeout"
+        status = await host.reg("status")
+        for k, v in (await host.counters()).items():
+            total[k] = total.get(k, 0) + v
+        if status & 0b100:
+            break
+    res = {"status": status, "counters": total}
     if status & 0b100:
         res["fault"] = {k: await host.reg("fault_" + k) for k in ("cause", "pc", "slot", "bid")}
     dut.dump_i.value = 1
