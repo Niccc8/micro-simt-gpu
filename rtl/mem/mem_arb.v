@@ -9,8 +9,8 @@
 //              m_*: the controller request/response ports.
 //              ev_rd_o/ev_wr_o pulse once per accepted read/write burst (counters).
 // Latency:     Combinational grant (0 cycles added).
-// Assumptions: The controller serves one request at a time and answers in order (v0), so the
-//              last granted client owns the next response.
+// Assumptions: The controller answers in order and has at most 4 requests in flight. A queue
+//              of owners routes each response to the client that sent the request (v3).
 module mem_arb #(
   parameter integer N = 2
 ) (
@@ -65,13 +65,24 @@ module mem_arb #(
   assign ev_rd_o   = m_valid_o && m_ready_i && !m_we_o;
   assign ev_wr_o   = m_valid_o && m_ready_i && m_we_o;
 
-  reg [N-1:0] owner_q;
+  // Owners of the requests in flight, in request order. The controller answers in order and
+  // has at most 2 requests in flight; 4 entries leave margin.
+  reg [N-1:0] own_q [0:3];
+  reg [1:0]   own_wp, own_rp;
   always @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) owner_q <= {N{1'b0}};
-    else if (m_valid_o && m_ready_i) owner_q <= gnt;
+    if (!rst_ni) begin
+      own_wp <= 2'd0;
+      own_rp <= 2'd0;
+    end else begin
+      if (m_valid_o && m_ready_i) begin
+        own_q[own_wp] <= gnt;
+        own_wp        <= own_wp + 2'd1;
+      end
+      if (m_rvalid_i) own_rp <= own_rp + 2'd1;
+    end
   end
 
-  assign c_rvalid_o = m_rvalid_i ? owner_q : {N{1'b0}};
+  assign c_rvalid_o = m_rvalid_i ? own_q[own_rp] : {N{1'b0}};
   assign c_rdata_o  = m_rdata_i;
 endmodule
 `default_nettype wire

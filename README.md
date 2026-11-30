@@ -8,7 +8,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 - Audit of the original specification: [docs/AUDIT.md](docs/AUDIT.md)
 - Design decisions with sources: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Hardware description: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md)
+- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md)
 - Measured numbers across versions: [RESULTS.md](RESULTS.md)
 
 ## Status
@@ -18,7 +18,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v0 | Multi-cycle core, 8 warps × 8 threads, RV32I, uncached SDRAM | tagged `v0` (docs/v0.md) |
 | v1 | 7-stage pipeline, round-robin warps, RV32M | tagged `v1` (docs/v1.md) |
 | v2 | Divergence: MinSP-PC and IPDOM stack | tagged `v2` (docs/v2.md) |
-| v3 | Coalescer, L1, shared memory, barrier | planned |
+| v3 | Coalescer, L1, shared memory, barrier, interleaved stacks | tagged `v3` (docs/v3.md) |
 | v4 | Scoreboard, outstanding misses, greedy-then-oldest | planned |
 | v5 | FP32 (Zfinx), shared-memory atomics, graphics | planned |
 | v6 | Scale and close timing | planned |
@@ -86,6 +86,7 @@ MGPU_KERNEL(const args_t *p)
 
 Each thread starts in `sw/crt0.S`, which calls `mgpu_kernel` with the argument pointer.
 `tid()`, `bid()`, `bdim()` and `gdim()` give the thread index, block index, block size and grid size.
+From v3, `__shared__` puts a variable in shared memory, and `barrier()` waits for all warps of the block.
 
 ## Licence
 

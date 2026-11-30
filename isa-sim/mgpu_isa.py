@@ -11,6 +11,8 @@ It follows the same rules as the RTL where the rules are visible in a trace:
   - Fault priority: illegal, ecall/ebreak, memory (lowest lane; misaligned first),
     divergence, fetch fault on the next PC.
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
+  - v3+: SHARED window (16 KB per core, kept from block to block), interleaved LOCAL stacks
+    (D-23), and `bar`: a warp at a barrier waits until every warp with live threads is at one.
   - Trace line per active lane: "bid tid pc rd wdata saddr ssize sdata".
 """
 from __future__ import annotations
@@ -23,6 +25,8 @@ SDRAM_BYTES = 64 << 20
 LOCAL_BASE = 0x2000_0000
 LOCAL_PHYS = 0x03F0_0000
 GLOBAL_BASE = 0x8000_0000
+SHARED_BASE = 0x1000_0000
+SHARED_BYTES = 16 << 10     # stored after the SDRAM bytes in Machine.mem
 
 CSR_TID, CSR_BID, CSR_BDIM, CSR_GDIM, CSR_ARGP = 0xCC0, 0xCC1, 0xCC2, 0xCC3, 0xCC4
 CSR_LANE, CSR_WARP, CSR_CORE, CSR_SP0 = 0xCC5, 0xCC6, 0xCC7, 0xCC8
@@ -62,6 +66,11 @@ class Config:
         return self.version >= 1
 
     @property
+    def has_mem3(self) -> bool:
+        """v3 memory system: SHARED, interleaved stacks, bar."""
+        return self.version >= 3
+
+    @property
     def local_bytes(self) -> int:
         return self.num_warps * self.num_lanes * self.stack_bytes
 
@@ -84,11 +93,20 @@ def s32(value: int) -> int:
 
 
 def translate(cfg: Config, addr: int) -> int | None:
-    """Virtual address to SDRAM byte address, or None for an access fault."""
+    """Virtual address to an index of Machine.mem, or None for an access fault.
+    Indexes below SDRAM_BYTES are SDRAM byte addresses; shared memory follows them."""
     if addr >> 26 == 0b100000 and (addr & 0x3FF_FFFF) < LOCAL_PHYS:
         return addr & 0x3FF_FFFF
     if addr >> 28 == 0x2 and (addr & 0x0FFF_FFFF) < cfg.local_bytes:
-        return LOCAL_PHYS + (addr & 0x0FFF_FFFF)
+        v = addr & 0x0FFF_FFFF
+        if not cfg.has_mem3:
+            return LOCAL_PHYS + v
+        # Interleaved stacks (D-23): word w of thread slot t at (w * T + t) * 4.
+        threads = cfg.num_warps * cfg.num_lanes
+        t, o = divmod(v, cfg.stack_bytes)
+        return LOCAL_PHYS + ((o >> 2) * threads + t) * 4 + (o & 3)
+    if cfg.has_mem3 and addr >> 28 == 0x1 and (addr & 0x0FFF_FFFF) < SHARED_BYTES:
+        return SDRAM_BYTES + (addr & 0x0FFF_FFFF)
     return None
 
 
@@ -159,6 +177,8 @@ class Decoded:
             fields_zero = f7 == 0 and self.rd == 0 and self.rs1 == 0 and self.rs2 == 0
             if f3 == 0 and fields_zero:
                 self.kind, ok = "exit", True
+            elif f3 == 1 and fields_zero and cfg.has_mem3:
+                self.kind, ok = "bar", True
         self.illegal = not ok
         if not ok:
             self.kind = "illegal"
@@ -232,6 +252,7 @@ class BlockState:
         self.depth = [0] * nt
         self.live = [t < bdim for t in range(nt)]
         self.stack: list = []
+        self.at_bar: list = []
 
 
 def depth_change(d: "Decoded") -> int:
@@ -254,7 +275,7 @@ class Machine:
 
     def __init__(self, cfg: Config | None = None):
         self.cfg = cfg or Config()
-        self.mem = bytearray(SDRAM_BYTES)
+        self.mem = bytearray(SDRAM_BYTES + SHARED_BYTES)
         self.imem = [0] * self.cfg.imem_words
         self._dec: dict[int, Decoded] = {}
 
@@ -299,19 +320,24 @@ class Machine:
         # IPDOM base entry: all live lanes, no reconvergence pc.
         st.stack = [[(sum(1 << l for l in range(nl) if st.live[w * nl + l]), None)]
                     for w in range(nw)]
+        st.at_bar = [False] * nw
         rr = nw - 1
         while True:
             pick = None
             for k in range(1, nw + 1):
                 w = (rr + k) % nw
-                if any(st.live[w * nl:(w + 1) * nl]):
+                if any(st.live[w * nl:(w + 1) * nl]) and not st.at_bar[w]:
                     pick = w
                     break
             if pick is None:
+                if any(st.at_bar):              # every live warp is at a barrier: release
+                    st.at_bar = [False] * nw
+                    continue
                 return
             rr = pick
             act = self._select(pick, st)
-            self._step(pick, act, st, bid, bdim, gdim, argp, stats, trace)
+            if self._step(pick, act, st, bid, bdim, gdim, argp, stats, trace) == "bar":
+                st.at_bar[pick] = True
 
     def _select(self, warp: int, st: "BlockState") -> list[int]:
         """Lanes that issue next in this warp (D-08, D-22)."""
@@ -345,7 +371,7 @@ class Machine:
             CSR_SP0: (LOCAL_BASE + (slot + 1) * cfg.stack_bytes) & MASK,
         }[csr]
 
-    def _step(self, warp, act, st, bid, bdim, gdim, argp, stats, trace) -> None:
+    def _step(self, warp, act, st, bid, bdim, gdim, argp, stats, trace) -> str:
         cfg = self.cfg
         nl = cfg.num_lanes
         base = warp * nl
@@ -466,3 +492,4 @@ class Machine:
         stats.issued += 1
         stats.lanes += len(act)
         stats.by_class[d.kind] = stats.by_class.get(d.kind, 0) + 1
+        return d.kind

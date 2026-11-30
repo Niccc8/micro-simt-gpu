@@ -23,7 +23,7 @@ clk5: chparam -set ClkKhz 5000 sdram_ctrl_fv
 prep -top sdram_ctrl_fv
 flatten
 # Data registers do not affect any property: make them free inputs (smaller proof).
-cutpoint w:u_dut.wdata_q w:u_dut.rsp_rdata_o w:u_dut.dq_in_q w:u_dut.sd_dq_o w:u_dut.wmask_q
+cutpoint w:u_dut.wdata_q w:u_dut.rsp_rdata_o w:u_dut.dq_in_q w:u_dut.sd_dq_o w:u_dut.wmask_q w:u_dut.sd_dqm_o
 opt_clean
 setundef -undriven -anyseq
 setundef -init -zero

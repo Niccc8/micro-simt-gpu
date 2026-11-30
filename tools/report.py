@@ -102,18 +102,57 @@ def main() -> None:
                               f"| {v} | {k} | {a and a['simt_eff']} | {b and b['simt_eff']} | | |")
         md.append("")
 
-    causes = ("stall_mem", "stall_dep", "stall_wb", "idle")
+    # v3 memory system (sim): bandwidth, tiling, L1, bank conflicts.
+    mem = {k: r for (v, k), r in sim.items() if v == "v3"}
+    conf = {}
+    if mem:
+        def cyc(k):
+            return int(mem[k]["cycles"]) if k in mem else None
+        md += ["## Memory system, v3 (sim)", "",
+               "SDRAM peak = 16 bits × 50 MHz = 100 MB/s. Bandwidth = DRAM bytes / (2 × cycles).",
+               "", "| Kernel | Cycles | DRAM bytes | % of SDRAM peak | L1 load hit rate |",
+               "|---|---|---|---|---|"]
+        for k in sorted(mem):
+            r = mem[k]
+            if r.get("dram_pct_peak") in (None, "") or k.startswith("shstride"):
+                continue
+            h, m = int(r["l1_hit"] or 0), int(r["l1_miss"] or 0)
+            hr = f"{100 * h / (h + m):.1f} %" if h + m else "—"
+            md.append(f"| {k} | {int(r['cycles']):,} | "
+                      f"{int(r['dram_rd_bytes']) + int(r['dram_wr_bytes']):,} | "
+                      f"{r['dram_pct_peak']} | {hr} |")
+        md.append("")
+        if cyc("matmul_n") and cyc("matmul_t"):
+            md += [f"Tiled matmul (64 × 64): {cyc('matmul_n'):,} cycles naive, "
+                   f"{cyc('matmul_t'):,} cycles tiled: {cyc('matmul_n') / cyc('matmul_t'):.2f}× "
+                   "faster.", ""]
+        for k, r in mem.items():
+            if k.startswith("shstride_"):
+                acc = 8 * 17     # 8 warps x (1 store + 16 loads), see mgpulib.shstride
+                conf[int(k.split("_")[1])] = 1 + int(r["bank_conf"]) / acc
+        if conf:
+            md += ["Shared-memory passes per warp access (lane *l* reads word *l* × stride):", "",
+                   "| Stride | " + " | ".join(str(x) for x in sorted(conf)) + " |",
+                   "|---|" + "---|" * len(conf),
+                   "| Passes | " + " | ".join(f"{conf[x]:.2f}" for x in sorted(conf)) + " |", ""]
+        tp = [(k, mem[k]) for k in ("transpose_p8", "transpose_p9") if k in mem]
+        if tp:
+            md += ["| Transpose 64 × 64 | Bank conflicts | Cycles |", "|---|---|---|"]
+            md += [f"| {k} | {int(r['bank_conf']):,} | {int(r['cycles']):,} |" for k, r in tp]
+            md.append("")
+
+    causes = ("stall_mem", "stall_dep", "stall_wb", "stall_bar", "idle")
     rows = [(v, k, r) for (v, k), r in sorted(sim.items(), key=lambda x: (vnum(x[0][0]), x[0][1]))
             if r.get("stall_mem") not in (None, "")]
     if rows:
         md += ["## Issue-slot breakdown (sim)", "",
                "Each cycle either issues a warp instruction or has exactly one stall cause "
                "(SPEC §8). Values are % of cycles.", "",
-               "| Version | Kernel | issue | mem | dep | wb | idle | replays |",
-               "|---|---|---|---|---|---|---|---|"]
+               "| Version | Kernel | issue | mem | dep | wb | bar | idle | replays |",
+               "|---|---|---|---|---|---|---|---|---|"]
         for v, k, r in rows:
             cyc = int(r["cycles"])
-            pct = {c: 100 * int(r[c]) / cyc for c in causes}
+            pct = {c: 100 * int(r.get(c) or 0) / cyc for c in causes}
             issue = 100 - sum(pct.values())
             md.append(f"| {v} | {k} | {issue:.1f} | " +
                       " | ".join(f"{pct[c]:.1f}" for c in causes) + f" | {r['replays']} |")
@@ -194,7 +233,27 @@ def main() -> None:
         fig.savefig(PLOTS / "ipc_vs_warps.png", dpi=150)
         plt.close(fig)
 
+    # Plot 4: bank conflicts against stride (v3).
+    if conf:
+        fig, ax = plt.subplots(figsize=(5.5, 3.2))
+        xs = sorted(conf)
+        ax.bar([str(x) for x in xs], [conf[x] for x in xs], width=0.6, color="#257de0")
+        for i, x in enumerate(xs):
+            ax.text(i, conf[x] + 0.1, f"{conf[x]:.0f}", ha="center", fontsize=8, color="#191919")
+        ax.set_xlabel("stride (words)")
+        ax.set_ylabel("passes per warp access")
+        ax.set_title("Shared-memory bank conflicts, 8 banks (sim)")
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+        ax.set_axisbelow(True)
+        fig.tight_layout()
+        fig.savefig(PLOTS / "bank_conflicts.png", dpi=150)
+        plt.close(fig)
+
     md += ["## Plots", "", "![Speedup per feature](docs/plots/speedup.png)", ""]
+    if conf:
+        md += ["![Bank conflicts against stride](docs/plots/bank_conflicts.png)", ""]
     if qv:
         md += ["![Area and Fmax](docs/plots/area_fmax.png)", ""]
     if sweep:

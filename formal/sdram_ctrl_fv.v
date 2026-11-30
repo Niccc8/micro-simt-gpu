@@ -3,7 +3,8 @@
 // An independent shadow model at the device pins checks every command: no READ/WRITE to a
 // closed bank, no ACTIVATE to an open bank, tRCD, tRP, tRC, tRAS, tWR, refresh only with all
 // banks closed, refresh interval, no command inside a write burst. It also checks the
-// request/response protocol: one response per accepted request, within a bound.
+// request/response protocol: one response per accepted request, in order, within a bound.
+// v3: up to 2 requests in flight; read data and bus turnaround (WRITE, PRECHARGE after READ).
 module sdram_ctrl_fv #(
   parameter integer ClkKhz = 50000
 ) (
@@ -123,19 +124,35 @@ module sdram_ctrl_fv #(
   // Refresh keeps its interval once the device is set up (64 cycles of slack for an access).
   always @(*) if (mode_set && rst_ni) assert (since_ref <= TREFI + 64);
 
-  // One response per accepted request, within 64 cycles.
-  reg       pend = 1'b0;
+  // Read data on the bus: no WRITE until the device has driven all 8 beats and released DQ,
+  // and no PRECHARGE (it would cut the burst) until the last beat minus (CL - 1).
+  localparam integer CL = 2;
+  reg [7:0] since_rd = 8'hFF;
+  always @(posedge clk_i) begin
+    if (since_rd != 8'hFF) since_rd <= since_rd + 8'd1;
+    if (rst_ni && !cs_n && cmd == RD) since_rd <= 8'd1;
+  end
+  always @(*) begin
+    if (rst_ni && !init && !cs_n) begin
+      if (cmd == WR) assert (since_rd >= CL + 9);
+      if (cmd == PRE || cmd == REF) assert (since_rd >= 8);
+    end
+  end
+
+  // Responses: one per accepted request, in order, at most 2 in flight, each within 64 cycles
+  // of the previous response (or of its own acceptance when it is the oldest).
+  reg [1:0] pend = 2'd0;
   reg [6:0] pend_age = 7'd0;
   always @(posedge clk_i) begin
-    // A response and a new acceptance can share a cycle; the new request wins.
-    if (rsp_valid) pend <= 1'b0;
-    if (pend) pend_age <= pend_age + 7'd1;
-    if (req_valid_i && req_ready) begin pend <= 1'b1; pend_age <= 7'd0; end
+    pend <= pend + {1'b0, req_valid_i && req_ready} - {1'b0, rsp_valid};
+    if (rsp_valid || pend == 2'd0) pend_age <= 7'd0;
+    else pend_age <= pend_age + 7'd1;
   end
   always @(*) begin
     if (rst_ni && !init) begin
-      if (rsp_valid) assert (pend);
-      if (req_ready) assert (!pend || rsp_valid);
+      if (rsp_valid) assert (pend != 2'd0);
+      assert (pend <= 2'd2);
+      if (pend == 2'd2) assert (!req_ready || rsp_valid);
       assert (pend_age < 7'd64);
     end
   end

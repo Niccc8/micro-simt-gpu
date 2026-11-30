@@ -1,4 +1,4 @@
-# Bounded check of the v1 pipeline invariants with any instruction stream (2 warps x 2 lanes).
+# Bounded check of the pipeline and LSU invariants with any instruction stream (2 warps x 2 lanes).
 # Depth 60 covers a full divide (34 cycles) and its writeback slot.
 [tasks]
 minsp
@@ -12,13 +12,13 @@ depth 60
 smtbmc bitwuzla
 
 [script]
-read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_minkey.v mgpu_core.v core_fv.v
+read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_minkey.v mgpu_lsu.v mgpu_core.v core_fv.v
 minsp: chparam -set Reconv 0 core_fv
 ipdom: chparam -set Reconv 1 core_fv
 prep -top core_fv
 flatten
 # The 32-bit data registers do not affect the pipeline properties: free them.
-cutpoint w:u_dut.llu_res_q w:u_dut.llu_sdata_q w:u_dut.m_res w:u_dut.w_res
+cutpoint w:u_dut.wb_res_q w:u_dut.sk_sdata_q w:u_dut.m_res w:u_dut.w_res w:u_dut.u_lsu.sdata_q w:u_dut.u_lsu.res_q w:u_dut.u_lsu.req_wdata_q
 opt_clean
 setundef -undriven -anyseq
 setundef -init -zero
@@ -37,5 +37,6 @@ setundef -anyseq
 ../rtl/core/mgpu_mul.v
 ../rtl/core/mgpu_div.v
 ../rtl/core/mgpu_minkey.v
+../rtl/core/mgpu_lsu.v
 ../rtl/core/mgpu_core.v
 core_fv.v

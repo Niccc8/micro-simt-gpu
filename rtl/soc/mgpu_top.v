@@ -11,7 +11,7 @@
 //              0x0100_0000 IPDOM table (write only, one entry per IMEM word), 0x8 SDRAM,
 //              0xF control registers. Other host addresses read 0 and ignore writes.
 module mgpu_top #(
-  parameter integer Version    = 2,
+  parameter integer Version    = 3,
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
@@ -85,6 +85,7 @@ module mgpu_top #(
   wire [7:0]  fault_slot;
   wire        ev_issue, ev_mem, ev_dram_rd, ev_dram_wr;
   wire        ev_stall_mem, ev_stall_dep, ev_stall_wb, ev_idle, ev_replay;
+  wire        ev_l1_hit, ev_l1_miss, ev_txn, ev_conf, ev_stall_bar;
   wire [3:0]  ev_lanes;
 
   mgpu_ctrl #(.Version(Version), .NumWarps(NumWarps), .NumLanes(NumLanes), .ImemAw(ImemAw)) u_ctrl (
@@ -117,6 +118,11 @@ module mgpu_top #(
     .ev_stall_wb_i      (ev_stall_wb),
     .ev_idle_i          (ev_idle),
     .ev_replay_i        (ev_replay),
+    .ev_l1_hit_i        (ev_l1_hit),
+    .ev_l1_miss_i       (ev_l1_miss),
+    .ev_txn_i           (ev_txn),
+    .ev_conf_i          (ev_conf),
+    .ev_stall_bar_i     (ev_stall_bar),
     .status_o           (status_o)
   );
 
@@ -182,7 +188,12 @@ module mgpu_top #(
     .ev_stall_dep_o (ev_stall_dep),
     .ev_stall_wb_o  (ev_stall_wb),
     .ev_idle_o      (ev_idle),
-    .ev_replay_o    (ev_replay)
+    .ev_replay_o    (ev_replay),
+    .ev_stall_bar_o (ev_stall_bar),
+    .ev_l1_hit_o    (ev_l1_hit),
+    .ev_l1_miss_o   (ev_l1_miss),
+    .ev_txn_o       (ev_txn),
+    .ev_conf_o      (ev_conf)
   );
 
   // ---------------------------------------------------------------------------------------

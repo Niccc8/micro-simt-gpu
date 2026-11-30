@@ -33,7 +33,8 @@ REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0
        "argp": 0x014, "bdim": 0x018, "gdim": 0x01C, "fault_cause": 0x020, "fault_pc": 0x024,
        "fault_slot": 0x028, "fault_bid": 0x02C}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
-            "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays"]
+            "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays",
+            "l1_hit", "l1_miss", "txn", "bank_conf", "stall_bar"]
 MAX_WORDS = 256      # words per command: keeps each command short on the JTAG link
 
 
@@ -155,6 +156,9 @@ def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int) -
     out.parent.mkdir(parents=True, exist_ok=True)
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
                          capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no",
+                            "--", ".", ":!results"], capture_output=True, text=True).stdout.strip()
+    git += "-dirty" if dirty else ""
     c = res["counters"]
     row = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "git": git,
            "version": f"v{version}", "seed": seed, "config": f"clk={clk_mhz}MHz",
@@ -195,10 +199,12 @@ def main() -> None:
         sys.exit(1 if bad else 0)
     else:
         import mgpulib as M
-        table = {**M.BENCHMARKS, **M.DIVERGENT}
+        table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS}
         launch = table[a.kernel](a.version)
         res = g.run(launch, a.version, a.reconv)
-        name = f"{a.kernel}[{a.reconv}]" if a.kernel in M.DIVERGENT else a.kernel
+        # Every IPDOM run carries the scheme in its name, so it never replaces a MinSP-PC row.
+        name = f"{a.kernel}[{a.reconv}]" if a.kernel in M.DIVERGENT or a.reconv != "minsp" \
+            else a.kernel
         log_board(a.version, name, res, a.clk_mhz, a.seed)
         print(res)
 

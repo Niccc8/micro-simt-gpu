@@ -30,3 +30,10 @@ def test_div():
         import pytest
         pytest.skip("RV32M starts in v1")
     sim.run("mgpu_div", "cocotb_muldiv")
+
+
+def test_lsu():
+    if sim.VERSION < 3:
+        import pytest
+        pytest.skip("the LSU starts in v3")
+    sim.run("mgpu_lsu", "cocotb_lsu", parameters={"L1Lines": 16, "ShWords": 32})

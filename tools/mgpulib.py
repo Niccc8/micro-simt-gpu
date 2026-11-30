@@ -283,9 +283,108 @@ def bitonic(version: int, n: int = 1024, seed: int = 5, bdim: int = 64) -> Launc
                   meta={"n": n, "launches": len(steps)})
 
 
+def saxpy_gs(version: int, n: int = 16384, seed: int = 1, bdim: int = 64,
+             gdim: int = 2) -> Launch:
+    """Grid-stride SAXPY: the v3 bandwidth kernel (each thread does n / (gdim * bdim))."""
+    rng = np.random.default_rng(seed)
+    a = int(rng.integers(-1000, 1000))
+    x = rng.integers(-2**20, 2**20, n, dtype=np.int32)
+    y = rng.integers(-2**20, 2**20, n, dtype=np.int32)
+    heap = Heap()
+    xa, ya = heap.put(x), heap.put(y)
+    ref = (np.int64(a) * x.astype(np.int64) + y).astype(np.int32)
+
+    def check(out):
+        _expect("saxpy_gs.y", np.frombuffer(out["y"], np.int32), ref)
+
+    return Launch("saxpy_gs", build_kernel("sw/kernels/saxpy_gs.c", version), bdim, gdim,
+                  heap.items + [(ARGS_ADDR, args_bytes(a, xa, ya, n))],
+                  {"y": (ya, 4 * n)}, check, meta={"n": n, "useful_bytes": 12 * n})
+
+
+def matmul_n(version: int, n: int = 64, seed: int = 2) -> Launch:
+    """Naive matmul at the size of the tiled kernel (v3 gate)."""
+    launch = matmul_i(version, n=n, seed=seed)
+    launch.name = "matmul_n"
+    return launch
+
+
+def matmul_t(version: int, n: int = 64, seed: int = 2) -> Launch:
+    """Tiled matmul: 16 x 32 C tiles, 16-wide k steps in shared memory, 8 outputs per thread."""
+    log2n = n.bit_length() - 1
+    assert 1 << log2n == n and n % 32 == 0
+    rng = np.random.default_rng(seed)
+    a = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    b = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    heap = Heap()
+    aa, ba, ca = heap.put(a), heap.put(b), heap.zeros(4 * n * n)
+    ref = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.int32)
+
+    def check(out):
+        _expect("matmul_t.c", np.frombuffer(out["c"], np.int32).reshape(n, n), ref)
+
+    return Launch("matmul_t", build_kernel("sw/kernels/matmul_t.c", version), 64,
+                  (n // 16) * (n // 32), heap.items + [(ARGS_ADDR, args_bytes(aa, ba, ca, log2n))],
+                  {"c": (ca, 4 * n * n)}, check, meta={"n": n})
+
+
+def shstride(version: int, stride: int = 1, reps: int = 16) -> Launch:
+    """Bank-conflict test: thread t reads shared word t * stride, reps times."""
+    heap = Heap()
+    oa = heap.zeros(4 * 64)
+    t = np.arange(64, dtype=np.uint32)
+    ref = t * np.uint32(reps)
+
+    def check(out):
+        _expect("shstride.out", np.frombuffer(out["out"], np.uint32), ref)
+
+    return Launch(f"shstride_{stride}", build_kernel("sw/kernels/shstride.c", version), 64, 1,
+                  heap.items + [(ARGS_ADDR, args_bytes(stride, reps, oa))],
+                  {"out": (oa, 4 * 64)}, check,
+                  meta={"stride": stride, "reps": reps, "shared_accesses": 8 * (reps + 1)})
+
+
+def transpose(version: int, pitch: int = 9, n: int = 64, seed: int = 6) -> Launch:
+    log2n = n.bit_length() - 1
+    rng = np.random.default_rng(seed)
+    a = rng.integers(-2**31, 2**31, (n, n), dtype=np.int64).astype(np.int32)
+    heap = Heap()
+    ia, oa = heap.put(a), heap.zeros(4 * n * n)
+
+    def check(out):
+        _expect("transpose.out", np.frombuffer(out["out"], np.int32).reshape(n, n), a.T)
+
+    return Launch(f"transpose_p{pitch}", build_kernel("sw/kernels/transpose.c", version), 64,
+                  (n // 8) ** 2, heap.items + [(ARGS_ADDR, args_bytes(ia, oa, log2n, pitch))],
+                  {"out": (oa, 4 * n * n)}, check,
+                  meta={"n": n, "pitch": pitch, "shared_accesses": 2 * 8 * (n // 8) ** 2})
+
+
+def reduce_sum(version: int, n: int = 4096, seed: int = 7) -> Launch:
+    rng = np.random.default_rng(seed)
+    x = rng.integers(-2**20, 2**20, n, dtype=np.int32)
+    heap = Heap()
+    ia, pa = heap.put(x), heap.zeros(4 * (n // 64))
+    ref = x.reshape(-1, 64).astype(np.int64).sum(axis=1).astype(np.int32)
+
+    def check(out):
+        _expect("reduce.partial", np.frombuffer(out["partial"], np.int32), ref)
+
+    return Launch("reduce", build_kernel("sw/kernels/reduce.c", version), 64, n // 64,
+                  heap.items + [(ARGS_ADDR, args_bytes(ia, pa))],
+                  {"partial": (pa, 4 * (n // 64))}, check, meta={"n": n})
+
+
 BENCHMARKS = {"saxpy_i": saxpy_i, "matmul_i": matmul_i, "matadd_i": matadd_i,
               "alu_loop": alu_loop, "alu_long": alu_long}
 DIVERGENT = {"mandelbrot_i": mandelbrot_i, "bitonic": bitonic}   # v2 onwards
+# v3 onwards: memory-system kernels (shared memory and bar need v3).
+MEMSYS = {"saxpy_gs": saxpy_gs, "matmul_n": matmul_n, "matmul_t": matmul_t,
+          "transpose_p8": lambda v: transpose(v, pitch=8),
+          "transpose_p9": lambda v: transpose(v, pitch=9),
+          "reduce": reduce_sum,
+          **{f"shstride_{s}": (lambda v, s=s: shstride(v, stride=s))
+             for s in (1, 2, 3, 4, 5, 6, 7, 8, 9, 16)}}
 
 
 # ---- ISA simulator runner --------------------------------------------------------------

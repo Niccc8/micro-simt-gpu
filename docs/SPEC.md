@@ -118,7 +118,8 @@ Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 - **Shared memory.** 8 banks, bank = addr[4:2]. Same word: broadcast. Different words in one bank: serialized and counted. Same-address AMOs: serialized **[Δ D-21, G10]**.
 - **L1.** Direct-mapped in v3. 2–4 outstanding misses in v4. 2-way in v6 if it pays. Write-through, no-write-allocate, update on hit. Invalidated at launch and by `fence` **[Δ D-20, G5]**.
 - **LOCAL window.** Interleaved per-thread stacks from v3 **[Δ D-23, R1]**.
-- **SDRAM controller.** BL = 8, open-row policy, overlapped requests, -7-grade timing rounded up to cycles **[Δ D-05, G16]**. Priority: VGA scan-out, then refresh, then cores.
+- **SDRAM controller.** BL = 8, open-row policy, overlapped requests, -7-grade timing rounded up to cycles **[Δ D-05, G16]**. Priority: VGA scan-out, then refresh, then cores. From v3 the next request is accepted in the last beat of a burst, so row hits stream at one line per 8 cycles; bank = address bits [12:11] XOR the folded row bits **[Δ D-38, D-40]**.
+- **Load-store unit (v3).** One warp instruction at a time (blocking). Shared lanes first, then one 16-byte line group per 2 cycles. Stores are posted. A one-entry skid buffer holds the next memory instruction **[Δ D-37]**. Results write back in the first free W slot **[Δ D-39]**.
 
 ### 5.4 Barrier and exit **[Δ D-19, G7]**
 `bar` blocks a warp until every warp with live threads in the block reaches a `bar`. Exited threads do not count.
@@ -147,7 +148,7 @@ As in the original spec, with these additions:
 ## 8. Performance counters and status **[Δ D-25, G13]**
 
 All counters are 40 bits, readable at 0xF000_0100 onwards.
-Counters: cycles, warp-instructions issued, active-lane sum, L1 hits, L1 misses, coalesced transactions, bank conflicts, DRAM bytes read, DRAM bytes written, and stall cycles by cause.
+Counters: cycles, warp-instructions issued, active-lane sum, L1 hits, L1 misses, coalesced transactions, bank conflicts, DRAM bytes read, DRAM bytes written, and stall cycles by cause. L1 hits and misses count load line groups; transactions count the core's SDRAM requests; a bank conflict is one shared pass after the first **[Δ v3]**.
 
 A cycle with no issue has exactly one stall cause. The first true cause in this list wins:
 1. `mem` — a live warp waits for a memory response.

@@ -69,6 +69,7 @@ FAULTS = {
     "divergence": (isa.DIVERGENCE, "beqz t1, 1f\n    nop\n1:  nop"),
     "fetch_misaligned": (isa.FETCH_MISALIGNED, "auipc t3, 0\n    jalr x0, 10(t3)"),
     "fetch_access": (isa.FETCH_ACCESS, "li t3, 0x2000\n    jr t3"),
+    "shared_access": (isa.LOAD_ACCESS, "lui t3, 0x10004\n    lw t4, 0(t3)"),   # past 16 KB
 }
 
 
@@ -79,6 +80,8 @@ def test_fault(name):
         pytest.skip("RV32M is legal from v1")
     if V >= 2 and name == "divergence":
         pytest.skip("divergence is legal from v2")
+    if V >= 3 and name == "illegal_bar_v0":
+        pytest.skip("bar is legal from v3")
     body = PRE + "    " + code + "\n    ret\n"
     coretest.run(asm_launch(name, body, 7), V, f"fault_{name}", expect_fault=cause)
 

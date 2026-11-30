@@ -1,8 +1,10 @@
 `default_nettype none
-// core_fv - Formal harness for mgpu_core (small: 2 warps x 2 lanes, 16-word IMEM).
+// core_fv - Formal harness for mgpu_core (small: 2 warps x 2 lanes, 16-word IMEM, 4-line L1,
+// 2-word shared banks).
 // The solver chooses every instruction word, every grant and every memory response, within
-// the memory protocol: one response per granted request, never a response without one.
-// The properties are the immediate assertions inside mgpu_core (`ifdef FORMAL).
+// the memory protocol: in-order responses, one per granted request, never more than 4 in
+// flight, never a response without a request.
+// The properties are the immediate assertions inside mgpu_core and mgpu_lsu (`ifdef FORMAL).
 module core_fv #(
   parameter integer Reconv = 0
 ) (
@@ -26,8 +28,10 @@ module core_fv #(
   wire [7:0]  fault_slot;
   wire [3:0]  ev_lanes;
   wire        ev_issue, ev_mem, ev_sm, ev_sd, ev_sw, ev_idle, ev_rep;
+  wire        ev_sb, ev_hit, ev_miss, ev_txn, ev_conf;
 
-  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv)) u_dut (
+  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv), .L1Lines(4),
+              .ShWords(2)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
     .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
     .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
@@ -38,7 +42,8 @@ module core_fv #(
     .mem_rvalid_i (mem_rvalid_i), .mem_rdata_i (mem_rdata_i),
     .ev_issue_o (ev_issue), .ev_lanes_o (ev_lanes), .ev_mem_o (ev_mem),
     .ev_stall_mem_o (ev_sm), .ev_stall_dep_o (ev_sd), .ev_stall_wb_o (ev_sw),
-    .ev_idle_o (ev_idle), .ev_replay_o (ev_rep)
+    .ev_idle_o (ev_idle), .ev_replay_o (ev_rep), .ev_stall_bar_o (ev_sb),
+    .ev_l1_hit_o (ev_hit), .ev_l1_miss_o (ev_miss), .ev_txn_o (ev_txn), .ev_conf_o (ev_conf)
   );
 
   reg init = 1'b1;
@@ -47,15 +52,13 @@ module core_fv #(
   always @(*) if (!init) assume (rst_ni);
   always @(*) assume (bdim_i >= 32'd1 && bdim_i <= 32'd4);
 
-  // Memory protocol: grant only a request; respond once per grant, never before it.
-  reg out_q = 1'b0;
-  always @(posedge clk_i) begin
-    if (mem_req && mem_gnt_i) out_q <= 1'b1;
-    if (mem_rvalid_i) out_q <= 1'b0;
-  end
+  // Memory protocol: grant only a request; respond once per grant, in order, never before it.
+  reg [2:0] out_q = 3'd0;
+  always @(posedge clk_i)
+    out_q <= out_q + {2'd0, mem_req && mem_gnt_i} - {2'd0, mem_rvalid_i};
   always @(*) begin
-    if (mem_gnt_i) assume (mem_req && !out_q);
-    if (mem_rvalid_i) assume (out_q);
+    if (mem_gnt_i) assume (mem_req && out_q < 3'd4);
+    if (mem_rvalid_i) assume (out_q != 3'd0);
   end
 endmodule
 `default_nettype wire

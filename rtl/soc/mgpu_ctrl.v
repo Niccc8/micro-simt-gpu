@@ -16,7 +16,9 @@
 //   0x100 + 8*i: counter i bits [31:0]; 0x104 + 8*i: counter i bits [39:32]
 //   Counters: 0 cycles, 1 warp-instructions retired, 2 active-lane sum, 3 cycles with memory
 //             work in progress, 4 DRAM read bytes, 5 DRAM write bytes, 6 blocks done,
-//             7..10 no-issue cycles by cause (mem, dep, wb, idle; SPEC section 8), 11 replays.
+//             7..10 no-issue cycles by cause (mem, dep, wb, idle; SPEC section 8), 11 replays,
+//             12 L1 load hits, 13 L1 load misses, 14 SDRAM transactions of the core,
+//             15 bank conflicts, 16 no-issue cycles at a barrier (v3).
 module mgpu_ctrl #(
   parameter integer Version  = 0,
   parameter integer NumWarps = 8,
@@ -52,9 +54,14 @@ module mgpu_ctrl #(
   input  wire        ev_stall_wb_i,
   input  wire        ev_idle_i,
   input  wire        ev_replay_i,
+  input  wire        ev_l1_hit_i,
+  input  wire        ev_l1_miss_i,
+  input  wire        ev_txn_i,
+  input  wire        ev_conf_i,
+  input  wire        ev_stall_bar_i,
   output wire [2:0]  status_o
 );
-  localparam integer NumCnt = 12;
+  localparam integer NumCnt = 17;
   localparam [4:0] CAUSE_CONFIG = 5'd31;
 
   reg        busy_q, done_q, fault_q;
@@ -165,6 +172,11 @@ module mgpu_ctrl #(
         cnt_q[9*40 +: 40] <= cnt_q[9*40 +: 40] + {39'd0, ev_stall_wb_i};
         cnt_q[10*40 +: 40] <= cnt_q[10*40 +: 40] + {39'd0, ev_idle_i};
         cnt_q[11*40 +: 40] <= cnt_q[11*40 +: 40] + {39'd0, ev_replay_i};
+        cnt_q[12*40 +: 40] <= cnt_q[12*40 +: 40] + {39'd0, ev_l1_hit_i};
+        cnt_q[13*40 +: 40] <= cnt_q[13*40 +: 40] + {39'd0, ev_l1_miss_i};
+        cnt_q[14*40 +: 40] <= cnt_q[14*40 +: 40] + {39'd0, ev_txn_i};
+        cnt_q[15*40 +: 40] <= cnt_q[15*40 +: 40] + {39'd0, ev_conf_i};
+        cnt_q[16*40 +: 40] <= cnt_q[16*40 +: 40] + {39'd0, ev_stall_bar_i};
       end
     end
   end

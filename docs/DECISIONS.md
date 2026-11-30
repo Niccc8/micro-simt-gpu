@@ -217,6 +217,36 @@ Sources are listed at the end with the date they were read.
 - **Result:** MinSP-PC 60.94 MHz, IPDOM 53.69 MHz (Quartus, slow 85 °C). The extra cycle costs about 6 % on mandelbrot_i [sim].
 - **Reason:** Never trade correctness for Fmax: the change is functionally equal (all traces and counts unchanged except cycles), and the gate needs >= 50 MHz.
 
+### D-37 LLU skid buffer (v3)
+- **Context:** In the first v3 build a memory instruction that found the LLU busy was replayed (D-34). The warp came back to X at least 5 cycles later, but a shared-memory load or an L1 hit takes 2–3 LSU cycles. SAXPY reached 36 % of SDRAM peak; the LSU was idle between operations.
+- **Options:** (a) keep the replay; (b) a one-entry buffer at the LLU input; (c) let the LSU work on two instructions at once.
+- **Choice:** (b). A memory instruction that finds the LLU busy waits in the skid buffer and starts in the cycle when the LLU finishes. A divide, or an instruction that finds the skid buffer full, is still replayed.
+- **Reason:** The LSU stays blocking (one instruction, its misses only), so v4 keeps its own step (several instructions with misses in flight). Cost: one set of LSU operands (about 500 registers). Correct by construction: the skid buffer holds one warp, and that warp is in flight (formal: at most one instruction per warp, skid included).
+
+### D-38 SDRAM bank hash (v3)
+- **Context:** A SAXPY trace showed a row miss on almost every switch between `x` and `y`. The arrays are 64 KB apart, so both map to bank 0 (bank = address bits [12:11]).
+- **Choice:** bank = address bits [12:11] XOR the row bits folded to 2 bits (permutation-based interleaving [S18]). The row and column bits are unchanged, so the map is one to one. The SDRAM model undoes the hash, so image files stay linear.
+- **Reason:** Arrays whose distance is a multiple of 8 KB go to different banks and keep their rows open. Cost: a 7-input XOR per bank bit. SAXPY: 152,496 → 142,483 cycles [sim].
+
+### D-39 Writeback in the first free W slot (v3)
+- **Context:** With D-37, the LLU spent most of matmul_t in L_HOLD: each result waited about 5 cycles for its bubble to travel from S to W (D-34).
+- **Choice:** A result in the writeback buffer writes in the first cycle when W has no retiring instruction (an empty slot, a replay, or an instruction that went to the LLU). S inserts a bubble only if the result has already waited one cycle.
+- **Reason:** In memory-bound phases W is often free, so most results write at once. The single register-file write port and the one-commit-per-cycle rule stay as they are. matmul_t: 501,779 → 423,732 cycles; saxpy_gs: 139,750 → 136,449 [sim].
+
+### D-40 LSU and controller latency cuts (v3)
+- **Choice:**
+  1. The LSU ends an operation in the cycle of its last data (shared pass or last fill). The core takes that data through a bypass (`rdata_o` = stored data plus this cycle's data).
+  2. The SDRAM controller issues the READ of a row hit in the cycle after it accepts the request, if it was idle (no extra ST_ACCESS cycle). Writes keep the ST_ACCESS cycle: they are posted, and the first build showed that the write data and mask on this path set the critical path (15.6 ns, host request → beat-0 DQM).
+- **Reason:** Each removes one cycle from every blocking memory operation. SAXPY: 142,483 → 139,750 cycles; the gate needs 70 % of peak [sim].
+
+### D-41 v3 gate kernels (v3)
+- **Context:** The gates are "SAXPY ≥ 70 % of SDRAM peak" and "tiled SGEMM ≥ 3× naive". saxpy_i starts one thread per element, so every element pays a block start and 4 argument loads. GCC -O2 spills when it fully unrolls the tiled inner loop.
+- **Choice:**
+  1. Bandwidth kernel: `saxpy_gs`, a grid-stride loop (2 blocks × 64 threads, 16,384 elements). saxpy_i stays for comparison with v0–v2.
+  2. Peak = 16 bits × 50 MHz = 100 MB/s. Bandwidth = DRAM bytes (counters 4 and 5) ÷ (cycles × 2 bytes).
+  3. Tiled kernel: 16 × 32 C tile per block, 2 × 4 outputs per thread, pointer-walking inner loop (no unroll). Naive kernel: matmul_i at the same size (64 × 64).
+- **Reason:** These are the common CUDA forms of both kernels. Both versions of each kernel are reported.
+
 ---
 
 ## Sources (read 2026-11-29)
@@ -238,5 +268,6 @@ Sources are listed at the end with the date they were read.
 - [S15] Ibex verification and co-simulation — https://ibex-core.readthedocs.io/en/latest/03_reference/verification.html
 - [S16] riscv-arch-test CHANGELOG (ACT 4.0, 4.1) — https://github.com/riscv/riscv-arch-test/blob/main/CHANGELOG.md
 - [S17] Sail RISC-V release 0.16 — https://github.com/riscv/sail-riscv/releases/tag/0.16
+- [S18] Zhang, Zhu, Zhang, "A Permutation-based Page Interleaving Scheme to Reduce Row-Buffer Conflicts and Exploit Data Locality", MICRO-33, 2000, pp. 32–41 (read 2026-11-30) — https://doi.org/10.1145/360128.360134
 
 NyuziProcessor was searched for its co-simulation method; no primary page was readable from this environment, so it changed no decision.

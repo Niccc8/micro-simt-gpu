@@ -1,0 +1,25 @@
+# Bounded check of the LSU invariants and of operation completion, any operation stream.
+[options]
+mode bmc
+depth 40
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read_verilog -formal ram_sdp.v mgpu_lsu.v lsu_fv.v
+prep -top lsu_fv
+flatten
+cutpoint w:u_dut.sdata_q w:u_dut.res_q w:u_dut.req_wdata_q
+opt_clean
+setundef -undriven -anyseq
+setundef -init -zero
+opt -full
+techmap
+opt -fast
+setundef -anyseq
+
+[files]
+../rtl/common/ram_sdp.v
+../rtl/core/mgpu_lsu.v
+lsu_fv.v

@@ -24,3 +24,14 @@ def test_divergent(name, reconv):
     res = coretest.run(M.DIVERGENT[name](V), V, f"{name}_{reconv}", reconv=reconv)
     c = res["counters"]
     print(f"{name} {reconv}: cycles={c['cycles']} simt_eff={c['lanes'] / (8 * c['issued']):.3f}")
+
+
+MEM = list(M.MEMSYS) if V >= 3 else []
+
+
+@pytest.mark.parametrize("name", MEM)
+def test_memsys(name):
+    launch = M.MEMSYS[name](V)
+    res = coretest.run(launch, V, name)
+    c = res["counters"]
+    print(f"{name}: cycles={c['cycles']} {c}")

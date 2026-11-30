@@ -75,6 +75,8 @@ def collect_sim(tools: dict) -> None:
     if VERSION >= 2:
         runs += [(name, fn, r, f"{name}[{r}]") for name, fn in M.DIVERGENT.items()
                  for r in ("minsp", "ipdom")]
+    if VERSION >= 3:
+        runs += [(name, fn, "minsp", name) for name, fn in M.MEMSYS.items()]
     for name, fn, reconv, label in runs:
         launch = fn(VERSION)
         seed = sim.pick_seed()
@@ -95,6 +97,12 @@ def collect_sim(tools: dict) -> None:
                      # No-issue cycles by cause (SPEC section 8), from v1 on.
                      **{k: c.get(k, "") for k in ("stall_mem", "stall_dep", "stall_wb", "idle",
                                                   "replays")},
+                     # v3 memory system: L1 load line groups, SDRAM requests of the core,
+                     # extra shared passes, barrier stalls, SDRAM bandwidth in % of 100 MB/s.
+                     **{k: c.get(k, "") for k in ("l1_hit", "l1_miss", "txn", "bank_conf",
+                                                  "stall_bar")},
+                     "dram_pct_peak": round(100 * (c["dram_rd_bytes"] + c["dram_wr_bytes"])
+                                            / (2 * cyc), 2),
                      "source": "sim"})
         print(f"{label}: {cyc} cycles, {cyc / iss:.2f} cycles/instr, "
               f"SIMT efficiency {c['lanes'] / (8 * iss):.3f}")

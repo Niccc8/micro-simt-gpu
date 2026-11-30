@@ -6,31 +6,63 @@ Source labels: **sim** = Verilator RTL simulation at the sim size, **synth** = Q
 
 ## Cycles per kernel (sim)
 
-| Kernel | v0 | v1 | v2 | Speedup vs v0 |
-|---|---|---|---|---|
-| alu_long | 364,243 | 92,243 | 92,416 | 3.94× |
-| alu_loop | 26,318 | 7,776 | 7,917 | 3.32× |
-| bitonic[ipdom] | — | — | 3,434,488 | — |
-| bitonic[minsp] | — | — | 3,434,876 | — |
-| mandelbrot_i[ipdom] | — | — | 625,150 | — |
-| mandelbrot_i[minsp] | — | — | 625,152 | — |
-| matadd_i | 30,965 | 28,873 | 29,131 | 1.06× |
-| matmul_i | 691,147 | 151,505 | 152,857 | 4.52× |
-| saxpy_i | 1,009,832 | 459,816 | 464,134 | 2.18× |
+| Kernel | v0 | v1 | v2 | v3 | Speedup vs v0 |
+|---|---|---|---|---|---|
+| alu_long | 364,243 | 92,243 | 92,416 | 90,596 | 4.02× |
+| alu_loop | 26,318 | 7,776 | 7,917 | 6,118 | 4.30× |
+| bitonic[ipdom] | — | — | 3,434,488 | 563,340 | — |
+| bitonic[minsp] | — | — | 3,434,876 | 561,271 | — |
+| mandelbrot_i[ipdom] | — | — | 625,150 | 276,791 | — |
+| mandelbrot_i[minsp] | — | — | 625,152 | 276,793 | — |
+| matadd_i | 30,965 | 28,873 | 29,131 | 3,320 | 9.33× |
+| matmul_i | 691,147 | 151,505 | 152,857 | 10,995 | 62.86× |
+| matmul_n | — | — | — | 987,253 | — |
+| matmul_t | — | — | — | 306,791 | — |
+| reduce | — | — | — | 79,204 | — |
+| saxpy_gs | — | — | — | 134,475 | — |
+| saxpy_i | 1,009,832 | 459,816 | 464,134 | 53,553 | 18.86× |
+| shstride_1 | — | — | — | 1,189 | — |
+| shstride_16 | — | — | — | 1,645 | — |
+| shstride_2 | — | — | — | 1,147 | — |
+| shstride_3 | — | — | — | 1,189 | — |
+| shstride_4 | — | — | — | 1,185 | — |
+| shstride_5 | — | — | — | 1,189 | — |
+| shstride_6 | — | — | — | 1,147 | — |
+| shstride_7 | — | — | — | 1,189 | — |
+| shstride_8 | — | — | — | 1,645 | — |
+| shstride_9 | — | — | — | 1,189 | — |
+| transpose_p8 | — | — | — | 91,507 | — |
+| transpose_p9 | — | — | — | 88,861 | — |
 
 ## Cycles per warp instruction and IPC (sim)
 
-| Kernel | v0 cyc/instr | v0 IPC | v1 cyc/instr | v1 IPC | v2 cyc/instr | v2 IPC |
-|---|---|---|---|---|---|---|
-| alu_long | 4.029 | 0.2482 | 1.02 | 0.9805 | 1.022 | 0.9786 |
-| alu_loop | 4.434 | 0.2255 | 1.305 | 0.7665 | 1.328 | 0.7528 |
-| bitonic[ipdom] | — | — | — | — | 13.061 | 0.0766 |
-| bitonic[minsp] | — | — | — | — | 13.262 | 0.0754 |
-| mandelbrot_i[ipdom] | — | — | — | — | 4.126 | 0.2424 |
-| mandelbrot_i[minsp] | — | — | — | — | 4.126 | 0.2424 |
-| matadd_i | 21.151 | 0.0473 | 25.063 | 0.0399 | 25.287 | 0.0395 |
-| matmul_i | 4.979 | 0.2008 | 21.919 | 0.0456 | 22.115 | 0.0452 |
-| saxpy_i | 6.638 | 0.1506 | 24.947 | 0.0401 | 25.181 | 0.0397 |
+| Kernel | v0 cyc/instr | v0 IPC | v1 cyc/instr | v1 IPC | v2 cyc/instr | v2 IPC | v3 cyc/instr | v3 IPC |
+|---|---|---|---|---|---|---|---|---|
+| alu_long | 4.029 | 0.2482 | 1.02 | 0.9805 | 1.022 | 0.9786 | 1.002 | 0.9983 |
+| alu_loop | 4.434 | 0.2255 | 1.305 | 0.7665 | 1.328 | 0.7528 | 1.027 | 0.9742 |
+| bitonic[ipdom] | — | — | — | — | 13.061 | 0.0766 | 2.142 | 0.4668 |
+| bitonic[minsp] | — | — | — | — | 13.262 | 0.0754 | 2.167 | 0.4614 |
+| mandelbrot_i[ipdom] | — | — | — | — | 4.126 | 0.2424 | 1.827 | 0.5474 |
+| mandelbrot_i[minsp] | — | — | — | — | 4.126 | 0.2424 | 1.827 | 0.5474 |
+| matadd_i | 21.151 | 0.0473 | 25.063 | 0.0399 | 25.287 | 0.0395 | 2.882 | 0.347 |
+| matmul_i | 4.979 | 0.2008 | 21.919 | 0.0456 | 22.115 | 0.0452 | 1.591 | 0.6286 |
+| matmul_n | — | — | — | — | — | — | 2.592 | 0.3858 |
+| matmul_t | — | — | — | — | — | — | 1.887 | 0.5301 |
+| reduce | — | — | — | — | — | — | 1.724 | 0.5802 |
+| saxpy_gs | — | — | — | — | — | — | 7.087 | 0.1411 |
+| saxpy_i | 6.638 | 0.1506 | 24.947 | 0.0401 | 25.181 | 0.0397 | 2.905 | 0.3442 |
+| shstride_1 | — | — | — | — | — | — | 1.429 | 0.6997 |
+| shstride_16 | — | — | — | — | — | — | 1.977 | 0.5058 |
+| shstride_2 | — | — | — | — | — | — | 1.379 | 0.7254 |
+| shstride_3 | — | — | — | — | — | — | 1.429 | 0.6997 |
+| shstride_4 | — | — | — | — | — | — | 1.424 | 0.7021 |
+| shstride_5 | — | — | — | — | — | — | 1.429 | 0.6997 |
+| shstride_6 | — | — | — | — | — | — | 1.379 | 0.7254 |
+| shstride_7 | — | — | — | — | — | — | 1.429 | 0.6997 |
+| shstride_8 | — | — | — | — | — | — | 1.977 | 0.5058 |
+| shstride_9 | — | — | — | — | — | — | 1.429 | 0.6997 |
+| transpose_p8 | — | — | — | — | — | — | 2.979 | 0.3357 |
+| transpose_p9 | — | — | — | — | — | — | 2.893 | 0.3457 |
 
 ## Divergence: SIMT efficiency by reconvergence scheme (sim)
 
@@ -40,27 +72,89 @@ SIMT efficiency = active-lane sum / (8 × warp instructions).
 |---|---|---|---|---|---|
 | v2 | bitonic | 0.8833 | 0.87 | 3,434,876 | 3,434,488 |
 | v2 | mandelbrot_i | 0.7878 | 0.7878 | 625,152 | 625,150 |
+| v3 | bitonic | 0.8833 | 0.87 | 561,271 | 563,340 |
+| v3 | mandelbrot_i | 0.7878 | 0.7878 | 276,793 | 276,791 |
+
+## Memory system, v3 (sim)
+
+SDRAM peak = 16 bits × 50 MHz = 100 MB/s. Bandwidth = DRAM bytes / (2 × cycles).
+
+| Kernel | Cycles | DRAM bytes | % of SDRAM peak | L1 load hit rate |
+|---|---|---|---|---|
+| alu_long | 90,596 | 272 | 0.15 | 93.8 % |
+| alu_loop | 6,118 | 272 | 2.22 | 93.8 % |
+| bitonic[ipdom] | 563,340 | 454,752 | 40.36 | 58.8 % |
+| bitonic[minsp] | 561,271 | 454,752 | 40.51 | 58.8 % |
+| mandelbrot_i[ipdom] | 276,791 | 7,680 | 1.39 | 96.9 % |
+| mandelbrot_i[minsp] | 276,793 | 7,680 | 1.39 | 96.9 % |
+| matadd_i | 3,320 | 3,152 | 47.47 | 48.0 % |
+| matmul_i | 10,995 | 6,224 | 28.3 | 80.5 % |
+| matmul_n | 987,253 | 1,086,976 | 55.05 | 33.3 % |
+| matmul_t | 306,791 | 242,528 | 39.53 | 16.4 % |
+| reduce | 79,204 | 18,464 | 11.66 | 31.9 % |
+| saxpy_gs | 134,475 | 196,640 | 73.11 | 0.8 % |
+| saxpy_i | 53,553 | 50,240 | 46.91 | 48.3 % |
+| transpose_p8 | 91,507 | 33,824 | 18.48 | 64.5 % |
+| transpose_p9 | 88,861 | 33,824 | 19.03 | 64.5 % |
+
+Tiled matmul (64 × 64): 987,253 cycles naive, 306,791 cycles tiled: 3.22× faster.
+
+Shared-memory passes per warp access (lane *l* reads word *l* × stride):
+
+| Stride | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 16 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Passes | 1.00 | 2.00 | 1.00 | 4.00 | 1.00 | 2.00 | 1.00 | 8.00 | 1.00 | 8.00 |
+
+| Transpose 64 × 64 | Bank conflicts | Cycles |
+|---|---|---|
+| transpose_p8 | 3,584 | 91,507 |
+| transpose_p9 | 0 | 88,861 |
 
 ## Issue-slot breakdown (sim)
 
 Each cycle either issues a warp instruction or has exactly one stall cause (SPEC §8). Values are % of cycles.
 
-| Version | Kernel | issue | mem | dep | wb | idle | replays |
-|---|---|---|---|---|---|---|---|
-| v1 | alu_long | 98.1 | 1.8 | 0.0 | 0.0 | 0.0 | 71 |
-| v1 | alu_loop | 77.6 | 21.8 | 0.3 | 0.3 | 0.0 | 74 |
-| v1 | matadd_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 1456 |
-| v1 | matmul_i | 10.0 | 89.2 | 0.1 | 0.8 | 0.0 | 8176 |
-| v1 | saxpy_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 23296 |
-| v2 | alu_long | 97.9 | 2.0 | 0.0 | 0.0 | 0.0 | 66 |
-| v2 | alu_loop | 76.1 | 23.1 | 0.4 | 0.3 | 0.1 | 64 |
-| v2 | bitonic[ipdom] | 13.4 | 84.3 | 1.1 | 1.1 | 0.1 | 194358 |
-| v2 | bitonic[minsp] | 13.2 | 84.4 | 1.1 | 1.1 | 0.1 | 193927 |
-| v2 | mandelbrot_i[ipdom] | 27.2 | 57.4 | 14.5 | 0.6 | 0.3 | 18586 |
-| v2 | mandelbrot_i[minsp] | 27.2 | 57.4 | 14.5 | 0.6 | 0.3 | 18586 |
-| v2 | matadd_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.1 | 1456 |
-| v2 | matmul_i | 9.9 | 89.3 | 0.1 | 0.8 | 0.0 | 8176 |
-| v2 | saxpy_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.1 | 23296 |
+| Version | Kernel | issue | mem | dep | wb | bar | idle | replays |
+|---|---|---|---|---|---|---|---|---|
+| v1 | alu_long | 98.1 | 1.8 | 0.0 | 0.0 | 0.0 | 0.0 | 71 |
+| v1 | alu_loop | 77.6 | 21.8 | 0.3 | 0.3 | 0.0 | 0.0 | 74 |
+| v1 | matadd_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 0.0 | 1456 |
+| v1 | matmul_i | 10.0 | 89.2 | 0.1 | 0.8 | 0.0 | 0.0 | 8176 |
+| v1 | saxpy_i | 9.1 | 89.8 | 0.3 | 0.8 | 0.0 | 0.0 | 23296 |
+| v2 | alu_long | 97.9 | 2.0 | 0.0 | 0.0 | 0.0 | 0.0 | 66 |
+| v2 | alu_loop | 76.1 | 23.1 | 0.4 | 0.3 | 0.0 | 0.1 | 64 |
+| v2 | bitonic[ipdom] | 13.4 | 84.3 | 1.1 | 1.1 | 0.0 | 0.1 | 194358 |
+| v2 | bitonic[minsp] | 13.2 | 84.4 | 1.1 | 1.1 | 0.0 | 0.1 | 193927 |
+| v2 | mandelbrot_i[ipdom] | 27.2 | 57.4 | 14.5 | 0.6 | 0.0 | 0.3 | 18586 |
+| v2 | mandelbrot_i[minsp] | 27.2 | 57.4 | 14.5 | 0.6 | 0.0 | 0.3 | 18586 |
+| v2 | matadd_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.0 | 0.1 | 1456 |
+| v2 | matmul_i | 9.9 | 89.3 | 0.1 | 0.8 | 0.0 | 0.0 | 8176 |
+| v2 | saxpy_i | 9.0 | 89.9 | 0.3 | 0.8 | 0.0 | 0.1 | 23296 |
+| v3 | alu_long | 99.9 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 27 |
+| v3 | alu_loop | 97.9 | 1.7 | 0.2 | 0.1 | 0.0 | 0.0 | 28 |
+| v3 | bitonic[ipdom] | 56.7 | 38.0 | 3.1 | 1.5 | 0.0 | 0.6 | 54823 |
+| v3 | bitonic[minsp] | 56.4 | 38.3 | 3.2 | 1.5 | 0.0 | 0.6 | 55582 |
+| v3 | mandelbrot_i[ipdom] | 55.4 | 1.5 | 41.7 | 0.4 | 0.0 | 0.9 | 1664 |
+| v3 | mandelbrot_i[minsp] | 55.4 | 1.5 | 41.7 | 0.4 | 0.0 | 0.9 | 1664 |
+| v3 | matadd_i | 50.6 | 46.4 | 1.6 | 1.1 | 0.0 | 0.4 | 519 |
+| v3 | matmul_i | 71.8 | 23.5 | 0.7 | 3.9 | 0.0 | 0.1 | 978 |
+| v3 | matmul_n | 51.9 | 45.9 | 0.7 | 1.5 | 0.0 | 0.1 | 131002 |
+| v3 | matmul_t | 64.6 | 30.3 | 1.5 | 3.4 | 0.2 | 0.0 | 35475 |
+| v3 | reduce | 63.3 | 19.6 | 13.9 | 0.6 | 1.9 | 0.7 | 4033 |
+| v3 | saxpy_gs | 38.3 | 61.3 | 0.1 | 0.3 | 0.0 | 0.0 | 32543 |
+| v3 | saxpy_i | 49.4 | 47.9 | 1.5 | 0.8 | 0.0 | 0.4 | 7898 |
+| v3 | shstride_1 | 77.5 | 14.3 | 1.0 | 6.8 | 0.0 | 0.3 | 88 |
+| v3 | shstride_16 | 72.0 | 24.9 | 0.8 | 2.2 | 0.0 | 0.2 | 350 |
+| v3 | shstride_2 | 77.2 | 14.6 | 1.1 | 6.8 | 0.0 | 0.3 | 52 |
+| v3 | shstride_3 | 77.5 | 14.3 | 1.0 | 6.8 | 0.0 | 0.3 | 88 |
+| v3 | shstride_4 | 75.5 | 17.3 | 1.4 | 5.5 | 0.0 | 0.3 | 61 |
+| v3 | shstride_5 | 77.5 | 14.3 | 1.0 | 6.8 | 0.0 | 0.3 | 88 |
+| v3 | shstride_6 | 77.2 | 14.6 | 1.1 | 6.8 | 0.0 | 0.3 | 52 |
+| v3 | shstride_7 | 77.5 | 14.3 | 1.0 | 6.8 | 0.0 | 0.3 | 88 |
+| v3 | shstride_8 | 72.0 | 24.9 | 0.8 | 2.2 | 0.0 | 0.2 | 350 |
+| v3 | shstride_9 | 77.5 | 14.3 | 1.0 | 6.8 | 0.0 | 0.3 | 88 |
+| v3 | transpose_p8 | 46.1 | 49.0 | 3.8 | 0.6 | 0.3 | 0.2 | 11308 |
+| v3 | transpose_p9 | 45.7 | 48.9 | 4.0 | 0.8 | 0.3 | 0.2 | 9768 |
 
 ## Area and timing (synth)
 
@@ -70,6 +164,8 @@ Each cycle either issues a warp instruction or has exactly one stall cause (SPEC
 | v1 | 14473 | 5688 | 24 | 64 | 59.82 | 20428 |
 | v2 | 17004 | 6876 | 24 | 64 | 60.94 | 25059 |
 | v2 (ipdom) | 18453 | 8133 | 27 | 64 | 53.69 | — |
+| v3 | 25829 | 8872 | 64 | 64 | 60.92 | 34567 |
+| v3 (ipdom) | 27255 | 10110 | 67 | 64 | 53.32 | — |
 
 ## Board runs (board)
 
@@ -89,10 +185,32 @@ Each cycle either issues a warp instruction or has exactly one stall cause (SPEC
 | v2 | matadd_i | 29055 | 581.1 | 2 |
 | v2 | matmul_i | 152890 | 3057.8 | 2 |
 | v2 | saxpy_i | 464112 | 9282.2 | 2 |
+| v3 | alu_long | 90608 | 1812.2 | 2 |
+| v3 | alu_loop | 6116 | 122.3 | 2 |
+| v3 | bitonic[ipdom] | 563051 | 11261.0 | 2 |
+| v3 | bitonic[minsp] | 561179 | 11223.6 | 2 |
+| v3 | mandelbrot_i[ipdom] | 276754 | 5535.1 | 2 |
+| v3 | mandelbrot_i[minsp] | 276744 | 5534.9 | 2 |
+| v3 | matadd_i | 3329 | 66.6 | 2 |
+| v3 | matmul_i | 10978 | 219.6 | 2 |
+| v3 | matmul_n | 989012 | 19780.2 | 2 |
+| v3 | matmul_t | 307320 | 6146.4 | 2 |
+| v3 | matmul_t[ipdom] | 307157 | 6143.1 | 2 |
+| v3 | reduce | 79179 | 1583.6 | 2 |
+| v3 | reduce[ipdom] | 79209 | 1584.2 | 2 |
+| v3 | saxpy_gs | 134531 | 2690.6 | 2 |
+| v3 | saxpy_gs[ipdom] | 136939 | 2738.8 | 2 |
+| v3 | saxpy_i | 53548 | 1071.0 | 2 |
+| v3 | shstride_1 | 1189 | 23.8 | 2 |
+| v3 | shstride_8 | 1645 | 32.9 | 2 |
+| v3 | transpose_p8 | 91588 | 1831.8 | 2 |
+| v3 | transpose_p9 | 88758 | 1775.2 | 2 |
 
 ## Plots
 
 ![Speedup per feature](docs/plots/speedup.png)
+
+![Bank conflicts against stride](docs/plots/bank_conflicts.png)
 
 ![Area and Fmax](docs/plots/area_fmax.png)
 

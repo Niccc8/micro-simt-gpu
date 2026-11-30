@@ -4,7 +4,7 @@ This document describes the MGPU hardware at the most recent tagged version.
 Each version adds one feature. docs/vN.md gives the plan and the results of version N.
 docs/SPEC.md is the specification of record.
 
-Current version: **v2** (pipelined, multithreaded, RV32M, branch divergence).
+Current version: **v3** (pipelined, multithreaded, RV32M, branch divergence, memory system).
 
 ## 1. System
 
@@ -13,7 +13,7 @@ Current version: **v2** (pipelined, multithreaded, RV32M, branch divergence).
                                                                ├──> mgpu_ctrl
                                                                └──> mem_arb ──> sdram_ctrl ──> SDRAM 64 MB
                                                                        ^
- mgpu_ctrl ──block start──> mgpu_core ──line requests─────────────────┘
+ mgpu_ctrl ──block start──> mgpu_core ──> mgpu_lsu ──line requests────┘
                             mgpu_core <──instruction fetch── IMEM
 ```
 
@@ -22,8 +22,9 @@ Current version: **v2** (pipelined, multithreaded, RV32M, branch divergence).
 | Host interface | rtl/soc/host_if.v | Decodes the WRITE and READ byte commands. Makes one 32-bit bus access per word. |
 | Control | rtl/soc/mgpu_ctrl.v | Holds the launch registers. Gives blocks to the core. Counts events. |
 | Core | rtl/core/mgpu_core.v | Runs the threads of one block. |
+| Load-store unit | rtl/core/mgpu_lsu.v | Coalescer, L1 data cache, shared memory. |
 | IMEM | rtl/common/ram_sdp.v | Holds the kernel code. The host writes it; the core reads it. |
-| Memory arbiter | rtl/mem/mem_arb.v | Shares the SDRAM controller between the host and the core. |
+| Memory arbiter | rtl/mem/mem_arb.v | Shares the SDRAM controller between the host and the core. Routes the responses in order. |
 | SDRAM controller | rtl/mem/sdram_ctrl.v | Reads and writes 16-byte lines in the SDRAM. |
 
 All blocks use one clock (`clk_i`). The SDRAM clock pin gets the same frequency from the PLL, with a phase shift.
@@ -31,94 +32,117 @@ All blocks use one clock (`clk_i`). The SDRAM clock pin gets the same frequency 
 ## 2. Threads, warps and blocks
 
 A block has 1 to 64 threads. Thread `tid` of a block runs in warp `tid / 8`, lane `tid % 8`.
-A warp has one program counter in v0. All 8 lanes of a warp execute the same instruction.
 A lane that has no thread (the last warp of a small block) is not active.
 
 The core runs one block at a time. When all threads of the block run `exit`, the control block starts the next block.
 
-## 3. Core (v1)
+## 3. Core
 
 The warps share one 7-stage pipeline. One warp instruction can start in every cycle.
 
 | Stage | Work |
 |---|---|
-| S | Select a ready warp in round-robin order. Register the warp and its PC. |
+| S | Select a ready warp in round-robin order. Register the warp, its issue PC and its issue mask. |
 | F | Read the instruction from IMEM. |
 | D | Send the rs1 and rs2 addresses to the register file. |
 | R | Select the operands. Register them. |
-| X | ALU, branch compare, address adder, CSR read, faults. Start the multiply. Send loads, stores and divides to the long-latency unit (LLU). |
+| X | ALU, branch compare, address adder, CSR read, faults. Start the multiply. Send loads, stores, fences and divides to the long-latency unit (LLU). |
 | M | Finish the multiply. Other results wait here for one cycle. |
 | W | Write rd. Write the next PC. Make the warp ready again. |
 
-A warp is ready when it has live threads and no instruction in the pipeline or the LLU.
+A warp is ready when it has live threads, no instruction in the pipeline or the LLU, and no barrier wait.
 This rule (one instruction in flight per warp) removes all data and control hazards. No forwarding and no branch prediction are necessary.
-A warp can issue again on the cycle after its W stage, so 7 ready warps keep the pipeline full.
 
-### 3.0a Divergence (v2)
+### 3.1 Divergence (v2)
 
 Each thread has its own PC and call depth. A warp has a registered issue PC and issue mask, which S reads.
 In X, each lane computes its own next PC. When an instruction commits (W, or the LLU writeback), the core:
 1. writes the next PC, the call depth and the live bit of each active lane;
-2. selects the warp's next issue PC and mask with a 3-level min-key tree (`mgpu_minkey`).
+2. in the next cycle, selects the warp's next issue PC and mask with a parallel min-key selector (`mgpu_minkey`).
 
 Two selection schemes exist (parameter `Reconv`):
 
 | Scheme | Eligible lanes | Key |
 |---|---|---|
-| MinSP-PC (`Reconv = 0`) | all live lanes | {15 − call depth, PC} |
+| MinSP-PC (`Reconv = 0`, default) | all live lanes | {15 − call depth, PC} |
 | IPDOM (`Reconv = 1`) | live lanes of the top stack entry that are not at its reconvergence PC | PC |
 
 The IPDOM reconvergence PCs come from a table that `tools/ipdom.py` computes from the ELF; the host writes it at 0x0100_0000.
-The call depth follows the RISC-V return-address hints: a call (`jal`/`jalr` with rd = x1 or x5) adds 1, a return subtracts 1.
 
-### 3.0 Long-latency unit
+### 3.2 Long-latency unit (v3)
 
-The LLU holds one warp instruction at a time:
-- A load or a store accesses the SDRAM once for each active lane, lowest lane first.
+The LLU holds one long instruction at a time:
+- A load, store or fence goes to the LSU (section 4).
 - A divide uses 8 lane dividers in parallel (34 cycles).
 
-If the LLU is busy, the instruction is replayed: the warp keeps its PC and waits until the LLU is free.
-When the LLU has a result, it asks the scheduler for a bubble. The LLU writes its result when the bubble reaches W. Thus the register file needs only one write port.
+A memory instruction that finds the LLU busy waits in a one-entry skid buffer. It starts in the cycle when the LLU finishes (D-37).
+A divide, or an instruction that finds the skid buffer full, is replayed: the warp keeps its PC and tries again later.
 
-### 3.1 Register file
+A finished result moves to the writeback buffer. The buffer writes in the first cycle when W has no retiring instruction.
+If the buffer waits one cycle, S inserts a bubble, which gives it a W slot 6 cycles later (D-39). So the register file needs only one write port.
+
+### 3.3 Barrier (v3)
+
+`bar` retires in W and sets the barrier bit of its warp. The warp is then not ready.
+When every warp with live threads has its barrier bit set, all bits clear in the same cycle.
+
+### 3.4 Register file
 
 Each lane has 256 registers of 32 bits: 32 registers for each of 8 warps.
 Two copies of this RAM give two read ports. Each copy is one M9K block.
 The RAMs start at zero, and the core never writes x0, so x0 always reads zero.
 
-### 3.2 Lane datapath
+### 3.5 Lane datapath
 
 Each lane has:
 - an ALU with one adder (ADD, SUB, SLT, SLTU and the branch compare) and one shifter (SLL, SRL, SRA);
 - a 33 × 33 signed multiplier on embedded multipliers (`mul`, `mulh`, `mulhsu`, `mulhu`);
 - a radix-2 divider in the LLU (`div`, `divu`, `rem`, `remu`);
 - an address adder (`rs1 + imm`) for loads, stores and `jalr` targets;
-- the address map check and the translation to an SDRAM address.
+- the address map check and the translation to an SDRAM or shared-memory address.
 
-One adder computes `pc + imm` for the whole warp, because the warp has one PC.
-
-### 3.3 Faults
+### 3.6 Faults
 
 The first fault stops the kernel. The core reports the cause, the PC and the thread slot.
-The priority is: illegal instruction, `ecall`/`ebreak`, memory faults (lowest lane first), divergence, fetch faults.
-In v0 and v1, a branch or `jalr` that sends the active lanes to different PCs is the fault DIVERGENCE (24).
-After a fault, the scheduler stops. The core waits until the pipeline and the LLU are empty, then reports the fault.
+The priority is: illegal instruction, `ecall`/`ebreak`, memory faults (lowest lane first), fetch faults.
+After a fault, the scheduler stops. The core waits until the pipeline, the LLU and the stores are done, then reports the fault.
 
-## 4. Memory
+## 4. Load-store unit (v3)
+
+The LSU runs one warp instruction at a time. It serves the shared-memory lanes first, then the SDRAM lanes.
+
+**Shared memory.** 16 KB in 8 banks of 4 bytes (bank = address bits [4:2]); each bank is 4 byte-wide M9K RAMs.
+One pass per cycle. In each bank, the lowest pending lane is the leader.
+A load pass serves every lane that reads its leader's word (broadcast). A store pass serves only the leaders.
+Each pass after the first counts as one bank conflict.
+
+**Coalescer and L1.** A group is the lowest pending SDRAM lane and all pending lanes in its 16-byte line. A group takes two cycles:
+- G0: find the group; read the L1 tag and data RAMs.
+- G1: compare the tag. A load hit gives the data to the group. A load miss sends a read request. A store merges the group into one masked line write, sends it, and updates L1 on a hit.
+
+L1 is direct-mapped: 512 lines of 16 bytes (8 KB), write-through, no-write-allocate, update on a write hit.
+The valid bits are flip-flops, so a launch or a `fence` clears them in one cycle.
+The misses of one instruction go to SDRAM back to back. An in-order queue of 4 entries gives each response its lanes.
+Stores are posted: a store instruction ends when SDRAM accepts its last line. Loads and stores use one in-order path to SDRAM, so a later load sees the new data.
+An operation ends in the cycle of its last data. The data of that cycle goes to the core through a bypass.
+
+## 5. Memory map and SDRAM
 
 | Region | Address | Size | Backing |
 |---|---|---|---|
 | IMEM | 0x0000_0000 | 8 KB | M9K blocks |
-| LOCAL | 0x2000_0000 | 256 B per thread | SDRAM 0x03F0_0000 and up |
+| SHARED | 0x1000_0000 | 16 KB per core | M9K blocks (v3) |
+| LOCAL | 0x2000_0000 | 256 B per thread | SDRAM 0x03F0_0000 and up, interleaved (D-23) |
 | GLOBAL | 0x8000_0000 | 63 MB | SDRAM |
 
+LOCAL interleave: word *w* of thread slot *t* is at `LOCAL_PHYS + (w × 64 + t) × 4`. So the same stack word of the 8 lanes of a warp is in two lines.
+
 The SDRAM controller moves 16-byte lines (burst length 8 on the 16-bit bus).
-It keeps one row open in each of the 4 banks. It refreshes every 7.8 µs.
-In v0 it serves one request at a time.
+It keeps one row open in each of the 4 banks and refreshes every 7.8 µs.
+Bank = address bits [12:11] XOR the folded row bits (D-38), so arrays 8 KB × k apart fall into different banks.
+The controller accepts the next request in the last beat of a burst. A row hit then follows 8 cycles after the previous command, so the data bursts are back to back.
 
-A load or a store of one lane reads or writes one full line. A store uses the byte mask (DQM) to change only its own bytes.
-
-## 5. Host interface
+## 6. Host interface
 
 The host sends bytes through the JTAG UART. Two commands exist:
 
@@ -129,7 +153,7 @@ The host sends bytes through the JTAG UART. Two commands exist:
 
 All values are little-endian. Region 0xF000_0000 holds the control registers (docs/SPEC.md §8).
 
-## 6. Performance counters
+## 7. Performance counters
 
 The counters are 40 bits wide. They count while a kernel runs.
 
@@ -138,7 +162,7 @@ The counters are 40 bits wide. They count while a kernel runs.
 | 0 | cycles |
 | 1 | warp instructions |
 | 2 | sum of active lanes |
-| 3 | cycles with memory work in progress (v0: MEM state; v1: LLU busy) |
+| 3 | cycles with memory work in progress (LLU busy or stores in flight) |
 | 4 | SDRAM bytes read |
 | 5 | SDRAM bytes written |
 | 6 | blocks done |
@@ -147,5 +171,10 @@ The counters are 40 bits wide. They count while a kernel runs.
 | 9 | no-issue cycles: bubble for an LLU write (`wb`) |
 | 10 | no-issue cycles: no live warp (`idle`) |
 | 11 | replayed instructions |
+| 12 | L1 load hits (line groups) |
+| 13 | L1 load misses (line groups) |
+| 14 | SDRAM requests from the core |
+| 15 | shared-memory bank conflicts (extra passes) |
+| 16 | no-issue cycles: warps wait at a barrier (`bar`) |
 
-While a block runs, each cycle either issues a warp instruction or adds 1 to exactly one of counters 7 to 10. The one or two dispatch cycles between blocks count only as cycles.
+While a block runs, each cycle either issues a warp instruction or adds 1 to exactly one of counters 7 to 10 and 16. The one or two dispatch cycles between blocks count only as cycles.

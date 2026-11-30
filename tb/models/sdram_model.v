@@ -20,7 +20,10 @@ module sdram_model #(
   parameter integer TrasNs  = 42,
   parameter integer TwrNs   = 14,
   parameter integer TrefiNs = 7813,
-  parameter integer Words   = 1 << 25
+  parameter integer Words   = 1 << 25,
+  // The controller XORs the bank bits with the folded row bits (sdram_ctrl). The model undoes
+  // it, so it stores every word at the controller's byte address and image files stay linear.
+  parameter integer BankHash = 1
 ) (
   input  wire        clk_i,
   input  wire        cke_i,
@@ -62,6 +65,14 @@ module sdram_model #(
     if (dump_i && !dump_q && $value$plusargs("sdram_dump=%s", fname))
       $writememh(fname, mem, dump_lo_i, dump_hi_i);
   end
+
+  // Linear bank of a device bank (sdram_ctrl bank hash, D-38).
+  function [1:0] lin_bank(input [12:0] r, input [1:0] b);
+    begin
+      lin_bank = (BankHash != 0) ? b ^ r[1:0] ^ r[3:2] ^ r[5:4] ^ r[7:6] ^ r[9:8] ^ r[11:10] ^
+                                   {1'b0, r[12]} : b;
+    end
+  endfunction
 
   // Bank state and history (cycle numbers).
   integer cyc_n = 0;
@@ -128,7 +139,7 @@ module sdram_model #(
           if (a_i[2:0] != 3'd0) fail("burst not aligned to 8");
           if (cmd == WR) begin
             if (!dq_oe_i) fail("WRITE without DQ drive");
-            wr_addr = {row[ba_i], ba_i, a_i[9:0]};
+            wr_addr = {row[ba_i], lin_bank(row[ba_i], ba_i), a_i[9:0]};
             wr_bank = ba_i;
             if (!dqm_i[0]) mem[wr_addr][7:0]  = dq_i[7:0];
             if (!dqm_i[1]) mem[wr_addr][15:8] = dq_i[15:8];
@@ -137,7 +148,8 @@ module sdram_model #(
             t_wr[ba_i] = cyc_n;
           end else begin
             for (b = 0; b < 8; b = b + 1)
-              rd_addr[(cyc_n + cas_lat - 1 + b) % 16] = {row[ba_i], ba_i, a_i[9:3], b[2:0]};
+              rd_addr[(cyc_n + cas_lat - 1 + b) % 16] = {row[ba_i], lin_bank(row[ba_i], ba_i),
+                                                         a_i[9:3], b[2:0]};
             for (b = 0; b < 8; b = b + 1)
               rd_valid[(cyc_n + cas_lat - 1 + b) % 16] = 1'b1;
           end
