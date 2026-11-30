@@ -30,6 +30,8 @@ async def run_kernel(dut):
         for name, value in (("entry", job["entry"]), ("argp", job["argp"]),
                             ("bdim", step["bdim"]), ("gdim", step["gdim"])):
             await host.set_reg(name, value)
+        if job.get("launch_delay"):   # idle cycles before the launch set the refresh phase
+            await ClockCycles(dut.clk_i, job["launch_delay"])
         await host.set_reg("ctrl", 1)
         waited = 0
         while not (int(dut.status_o.value) & 0b110):

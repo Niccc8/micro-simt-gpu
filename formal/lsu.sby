@@ -10,7 +10,7 @@ smtbmc bitwuzla
 read_verilog -formal ram_sdp.v mgpu_lsu.v lsu_fv.v
 prep -top lsu_fv
 flatten
-cutpoint w:u_dut.sdata_q w:u_dut.res_q w:u_dut.req_wdata_q
+cutpoint w:u_dut.sdata_q w:u_dut.s_res w:u_dut.req_wdata_q
 opt_clean
 setundef -undriven -anyseq
 setundef -init -zero

@@ -4,8 +4,12 @@ Top level: mgpu_lsu with a small L1 (16 lines) and small shared banks (32 words)
 aliasing, evictions and bank conflicts are frequent. A Python responder grants requests at
 random and answers them in order after a random delay. It applies writes when it answers,
 as the SDRAM controller does.
-Checks per operation: load data of every active lane, the bank-conflict count of shared
-accesses. At the end: the SDRAM image equals the model.
+v4: several loads are in flight (slots) and complete out of order. Each load carries a tag
+in rd_i; a load's data must equal the memory model at the time the load started, because
+the LSU works in order (a later store must not change it, also when it passes a fill of the
+same line).
+Checks: load data of every active lane, the bank-conflict count of shared accesses, the
+final SDRAM image.
 """
 import random
 
@@ -25,6 +29,7 @@ class Responder:
     def __init__(self, dut, mem: bytearray):
         self.dut, self.mem, self.queue, self.now = dut, mem, [], 0
         self.grants = 0
+        self.last_read = -10
 
     async def run(self):
         d = self.dut
@@ -33,8 +38,12 @@ class Responder:
             self.now += 1
             d.mem_gnt_i.value = 0
             d.mem_rvalid_i.value = 0
-            if self.queue and self.queue[0][0] <= self.now:
+            # Two read responses never come in consecutive cycles (as from the SDRAM).
+            if self.queue and self.queue[0][0] <= self.now and \
+                    not (self.queue[0][1] == 0 and self.last_read == self.now - 1):
                 _, we, line, wdata, wmask = self.queue.pop(0)
+                if not we:
+                    self.last_read = self.now
                 base = line * 16
                 if we:
                     for b in range(16):
@@ -79,7 +88,8 @@ def conflicts(op: str, lanes: list[tuple[int, int]]) -> int:
 
 @cocotb.test()
 async def lsu_random(dut, n_ops: int = 3000):
-    for s in ("lat_i", "go_i", "load_i", "store_i", "inval_i", "mem_gnt_i", "mem_rvalid_i"):
+    for s in ("lat_i", "go_i", "load_i", "store_i", "inval_i", "mem_gnt_i", "mem_rvalid_i",
+              "cack_i"):
         getattr(dut, s).value = 0
     await start(dut, 10)
     sdram = bytearray(0x20000)        # what the responder holds (the "chip")
@@ -87,16 +97,41 @@ async def lsu_random(dut, n_ops: int = 3000):
     shared = bytearray(SH_BYTES)
     resp = Responder(dut, sdram)
     cocotb.start_soon(resp.run())
-    conf_seen = 0
+    stats = {"conf": 0, "done": 0, "max": 0}
+    pending: dict[int, dict[int, int]] = {}    # tag -> {lane: expected value}
 
-    async def count_conf():
-        nonlocal conf_seen
+    async def monitor():
+        """Counts conflicts; takes completed loads at random and checks their data."""
+        # The completion outputs come from LSU registers only, so they are
+        # stable at the falling edge: read them and acknowledge in the same cycle.
         while True:
             await FallingEdge(dut.clk_i)
-            conf_seen += int(dut.ev_conf_o.value)
+            dut.cack_i.value = 0
+            stats["max"] = max(stats["max"], len(pending))
+            if int(dut.cv_o.value) and random.random() < 0.6:
+                tag = int(dut.crd_o.value)
+                assert tag in pending, f"completion of unknown load tag {tag}"
+                exp = pending.pop(tag)
+                data = int(dut.cdata_o.value)
+                act = int(dut.cact_o.value)
+                for lane, val in exp.items():
+                    assert act >> lane & 1, f"tag {tag}: lane {lane} not active"
+                    got = (data >> (32 * lane)) & 0xFFFF_FFFF
+                    assert got == val, f"tag {tag} lane {lane}: got {got:#x} exp {val:#x}"
+                stats["done"] += 1
+                dut.cack_i.value = 1
+    cocotb.start_soon(monitor())
+
+    async def count_conf():
+        """ev_conf_o depends on the response input: count it after all signals settle."""
+        while True:
+            await FallingEdge(dut.clk_i)
+            await ReadOnly()
+            stats["conf"] += int(dut.ev_conf_o.value)
     cocotb.start_soon(count_conf())
 
     conf_exp = 0
+    loads = 0
     for i in range(n_ops):
         kind = random.choices(["load", "store", "fence"], [10, 8, 1])[0]
         size = random.choice([0, 1, 2, 2])
@@ -112,7 +147,18 @@ async def lsu_random(dut, n_ops: int = 3000):
             shm.append(sh)
             data.append(random.getrandbits(32))
 
+        # Wait until the LSU takes this kind of operation. Ready does not fall until an
+        # operation starts (only this test starts operations).
+        while True:
+            await FallingEdge(dut.clk_i)
+            await ReadOnly()
+            ready = int(dut.rdy_ld_o.value) if kind == "load" else int(dut.rdy_o.value)
+            if ready:
+                break
         await FallingEdge(dut.clk_i)
+        tag = 0
+        if kind == "load":
+            tag = random.choice([t for t in range(1, 32) if t not in pending])
         dut.lat_i.value = 1
         dut.go_i.value = 1
         dut.load_i.value = int(kind == "load")
@@ -123,12 +169,12 @@ async def lsu_random(dut, n_ops: int = 3000):
         dut.addr_i.value = sum(a << (26 * l) for l, a in enumerate(addrs))
         dut.shm_i.value = sum(int(s) << l for l, s in enumerate(shm))
         dut.sdata_i.value = sum(d << (32 * l) for l, d in enumerate(data))
-        dut.inval_i.value = 0
-        await FallingEdge(dut.clk_i)
-        dut.lat_i.value = 0
-        dut.go_i.value = 0
+        dut.w_i.value = random.randrange(8)
+        dut.rd_i.value = tag
+        dut.we_i.value = 1
 
-        # Reference: lanes in order (the highest lane wins a byte that two lanes store).
+        # Reference at start time, lanes in order (the highest lane wins a byte that two
+        # lanes store).
         expect = {}
         nb = 1 << size
         for lane in range(NL):
@@ -142,40 +188,31 @@ async def lsu_random(dut, n_ops: int = 3000):
                 if not uns and raw >> (8 * nb - 1):
                     raw -= 1 << (8 * nb)
                 expect[lane] = raw & 0xFFFF_FFFF
+        if kind == "load":
+            pending[tag] = expect
+            loads += 1
         if kind != "fence":
             conf_exp += conflicts(kind, [(l, addrs[l]) for l in range(NL)
                                          if act >> l & 1 and shm[l]])
-
-        # done_o and rdata_o follow the responder inputs in the same cycle: sample them after
-        # all signals settle.
-        cycles = 0
-        await ReadOnly()
-        while not int(dut.done_o.value):
-            await FallingEdge(dut.clk_i)
-            await ReadOnly()
-            cycles += 1
-            assert cycles < 400, f"op {i} ({kind}) did not finish"
-        if kind == "fence":
-            assert int(dut.drained_o.value), "fence ended with writes in flight"
-        rdata = int(dut.rdata_o.value) if kind == "load" else 0
-        # done_o is high in this cycle; rdata_o already holds every lane.
-        for lane, exp in expect.items():
-            got = (rdata >> (32 * lane)) & 0xFFFF_FFFF
-            assert got == exp, (f"op {i}: lane {lane} {'shared' if shm[lane] else 'sdram'} "
-                                f"addr {addrs[lane]:#x} size {size}: got {got:#x} exp {exp:#x}")
-        await FallingEdge(dut.clk_i)   # leave the read-only phase
+        await FallingEdge(dut.clk_i)
+        dut.lat_i.value = 0
+        dut.go_i.value = 0
         if random.random() < 0.02:
             dut.inval_i.value = 1
             await FallingEdge(dut.clk_i)
             dut.inval_i.value = 0
 
-    for _ in range(100):
+    for _ in range(5000):
         await FallingEdge(dut.clk_i)
-        if int(dut.drained_o.value):
+        await ReadOnly()
+        if not pending and int(dut.idle_o.value):
             break
-    assert int(dut.drained_o.value), "writes still in flight at the end"
+    assert not pending, f"{len(pending)} loads did not complete"
+    assert int(dut.idle_o.value), "the LSU is not idle at the end"
     for _ in range(3):
         await FallingEdge(dut.clk_i)
     assert sdram == model, "SDRAM image differs from the model"
-    assert conf_seen == conf_exp, f"bank conflicts: counted {conf_seen}, expected {conf_exp}"
-    dut._log.info(f"{n_ops} operations, {resp.grants} SDRAM requests, {conf_seen} conflicts")
+    assert stats["conf"] == conf_exp, f"bank conflicts: counted {stats['conf']}, expected {conf_exp}"
+    assert stats["max"] > 1, "no two loads were ever in flight"
+    dut._log.info(f"{n_ops} operations ({loads} loads, up to {stats['max']} in flight), "
+                  f"{resp.grants} SDRAM requests, {stats['conf']} conflicts")

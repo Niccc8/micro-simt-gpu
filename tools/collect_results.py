@@ -77,16 +77,43 @@ def collect_sim(tools: dict) -> None:
                  for r in ("minsp", "ipdom")]
     if VERSION >= 3:
         runs += [(name, fn, "minsp", name) for name, fn in M.MEMSYS.items()]
-    for name, fn, reconv, label in runs:
+    runs = [(n, f, r, lab, {}) for n, f, r, lab in runs]
+    if "--phases" in sys.argv:
+        # saxpy_gs at 13 refresh phases: idle cycles before the launch, over one refresh
+        # interval (389 cycles at 50 MHz). The board starts at an arbitrary phase.
+        runs = [("saxpy_gs", M.saxpy_gs, "minsp", f"phase:saxpy_gs:{d}", {"launch_delay": d})
+                for d in [0] + [30 * i for i in range(1, 13)]]
+    if VERSION >= 4 and "--sweeps" in sys.argv:
+        # IPC against resident warps (block size 8 x w), round-robin and greedy-then-oldest.
+        sweep = {"matmul_g": lambda v, b: M.matmul_g(v, n=32, bdim=b),
+                 "saxpy_gs": lambda v, b: M.saxpy_gs(v, n=4096, bdim=b, gdim=1),
+                 "alu_loop": lambda v, b: M.alu_loop(v, threads=4 * b, bdim=b)}
+        for k, f in sweep.items():
+            for sched in (0, 1):
+                for w in range(1, 9):
+                    runs.append((k, (lambda v, f=f, b=8 * w: f(v, b)), "minsp",
+                                 f"ipc_warps:{k}:{('rr', 'gto')[sched]}:{w}", {"Sched": sched}))
+        # Ablation: LSU slots (1 = one load instruction in flight) and scheduler.
+        for k in ("matmul_n", "saxpy_i", "transpose_p9", "matmul_t"):
+            fn = {**M.BENCHMARKS, **M.MEMSYS}[k]
+            for slots in (1, 2, 4):
+                for sched in (0, 1):
+                    runs.append((k, fn, "minsp",
+                                 f"ablation:{k}:slots{slots}:{('rr', 'gto')[sched]}",
+                                 {"LsuSlots": slots, "Sched": sched}))
+    for name, fn, reconv, label, params in runs:
         launch = fn(VERSION)
         seed = sim.pick_seed()
         os.environ["MGPU_SEED"] = str(seed)
-        res = coretest.run(launch, VERSION, label, reconv=reconv)
+        rtl_params = {k: v for k, v in params.items() if k != "launch_delay"}
+        res = coretest.run(launch, VERSION, label.replace(":", "_"), reconv=reconv,
+                           params=rtl_params, launch_delay=params.get("launch_delay", 0))
         c = res["counters"]
         cyc, iss = c["cycles"], c["issued"]
+        extra = "".join(f" {k}={v}" for k, v in params.items())
         rows.append({**base_row(tools), "seed": seed,
                      "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz"
-                               + (f" reconv={reconv}" if VERSION >= 2 else ""),
+                               + (f" reconv={reconv}" if VERSION >= 2 else "") + extra,
                      "kernel": label, "size": json.dumps(launch.meta), "bdim": launch.bdim,
                      "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
                      "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],

@@ -34,6 +34,8 @@ module mgpu_decode #(
   output wire        is_mul_o,       // RV32M mul, mulh, mulhsu, mulhu
   output wire        is_div_o,       // RV32M div, divu, rem, remu
   output wire        is_fence_o,     // fence or fence.i (v3: goes to the LSU)
+  output wire        uses_rs1_o,     // the instruction reads rs1 (v4 scoreboard)
+  output wire        uses_rs2_o,     // the instruction reads rs2
   output wire [11:0] csr_o
 );
   `include "mgpu_defs.vh"
@@ -68,6 +70,9 @@ module mgpu_decode #(
   assign is_mul_o = is_m && !funct3[2];
   assign is_div_o = is_m && funct3[2];
   assign is_fence_o = instr_i[1:0] == 2'b11 && opc == OPC_MISC_MEM && funct3[2:1] == 2'b00;
+  assign uses_rs1_o = opc == OPC_JALR || opc == OPC_BRANCH || opc == OPC_LOAD || opc == OPC_STORE ||
+                      opc == OPC_OP_IMM || opc == OPC_OP;
+  assign uses_rs2_o = opc == OPC_BRANCH || opc == OPC_STORE || opc == OPC_OP;
   // funct7 legal for shift immediates.
   wire shi_f7_ok = (funct3 == 3'b001) ? (funct7 == 7'h00) :
                    (funct3 == 3'b101) ? (funct7 == 7'h00 || funct7 == 7'h20) : 1'b1;

@@ -95,14 +95,14 @@ Full Zfinx single precision. Five rounding modes plus dynamic. Per-thread `fflag
 ## 5. Microarchitecture
 
 ### 5.1 Pipeline (v1 onwards)
-1. **Schedule.** Pick a ready warp one cycle ahead and register the pick **[Δ D-09, R4]**. Round-robin in v1; greedy-then-oldest in v4.
+1. **Schedule.** Pick a ready warp one cycle ahead and register the pick **[Δ D-09, R4]**. Round-robin in v1. v4 builds greedy-then-oldest as an option; round-robin stays the default because it measured faster with the barrel rule **[Δ D-45]**.
 2. **Fetch.** Read the instruction at the warp's stored PC from IMEM.
 3. **Decode.**
 4. **Register read.** Two M9K copies per lane (two read ports) **[Δ D-07]**. R4 FP reads rs3 in a second cycle **[Δ D-12, E2]**.
 5. **Execute.** ALU (1 cycle), multiplier (3 stages on DSP blocks), FMA (4–5 stages), divide/sqrt (iterative), load/store to the coalescer.
 6. **Writeback.** One write port per lane **[Δ D-11, E1]**. Fixed-latency results reserve their slot at issue. Variable-latency results queue and take free slots.
 
-**Hazards [Δ D-10, E3].** v1–v3: one instruction in flight per warp. v4: per-warp register scoreboard.
+**Hazards [Δ D-10, E3].** v1–v3: one instruction in flight per warp. v4: per-warp register scoreboard; every instruction commits in W, and a load or divide writes its register later **[Δ D-42, D-43]**. The LSU holds up to 4 load instructions waiting for data **[Δ D-44]**.
 IPC can reach 1 only when enough warps are ready to cover the issue-to-writeback depth.
 
 ### 5.2 Divergence **[Δ D-08, R2]**

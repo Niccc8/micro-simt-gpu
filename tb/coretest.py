@@ -34,7 +34,7 @@ def read_dump(path: Path, count_hw: int) -> bytes:
 
 
 def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = None,
-        reconv: str = "minsp") -> dict:
+        reconv: str = "minsp", params: dict | None = None, launch_delay: int = 0) -> dict:
     """Run on the ISA simulator and the RTL and compare everything. Returns the RTL result."""
     ref_trace: list[str] = []
     ref_fault = None
@@ -76,6 +76,7 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
         for pc, rpc in launch.ipdom.items():
             if rpc is not None and pc // 4 < len(job["tab"]):
                 job["tab"][pc // 4] = (1 << aw) | (rpc // 4)
+    job["launch_delay"] = launch_delay   # idle cycles before each launch (refresh phase)
     json.dump(job, open(jobdir / "job.json", "w"))
     for p in ("trace.txt", "result.json", "dump.hex"):
         (jobdir / p).unlink(missing_ok=True)
@@ -84,7 +85,8 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
     if backdoor:
         plus.append(f"+imem_load={jobdir / 'imem.hex'}")
     sim.run("sim_top", "cocotb_core",
-            parameters={"ImemAw": launch.imem_aw, "Reconv": int(reconv == "ipdom")},
+            parameters={"ImemAw": launch.imem_aw, "Reconv": int(reconv == "ipdom"),
+                        **(params or {})},
             defines={"MGPU_TRACE": 1, "MGPU_SIM": 1}, plusargs=plus,
             env={"MGPU_JOB": str(jobdir / "job.json")})
     res = json.load(open(jobdir / "result.json"))

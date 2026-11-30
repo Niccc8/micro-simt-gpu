@@ -2,6 +2,9 @@
 
 A trace line is "bid tid pc rd wdata saddr ssize sdata". Lines from different threads may
 interleave in any order; lines of one thread must match one for one.
+From v4 the RTL adds a ninth field, a per-warp sequence number in commit order, because a
+load's line (with its data) can come after the lines of later instructions. Lines with a
+sequence number are sorted by it per thread, and the number is removed before the compare.
 """
 from __future__ import annotations
 
@@ -15,8 +18,10 @@ def by_thread(lines):
         ln = ln.strip()
         if ln:
             f = ln.split()
-            out[(int(f[0]), int(f[1]))].append(ln)
-    return out
+            seq = int(f[8]) if len(f) > 8 else 0
+            out[(int(f[0]), int(f[1]))].append((seq, " ".join(f[:8])))
+    # sorted() is stable: lines without a sequence number keep their file order.
+    return {k: [ln for _, ln in sorted(v, key=lambda t: t[0])] for k, v in out.items()}
 
 
 def compare(ref_lines, dut_lines, max_report: int = 5, prefix: bool = False) -> list[str]:

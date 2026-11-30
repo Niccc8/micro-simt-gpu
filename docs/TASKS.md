@@ -37,5 +37,18 @@ Mark a task `[x]` only when its check passes.
 - [x] Board run
 - [x] Exit gate, commit, tag v3
 
-## v4 … v6
-Planned in docs/vN.md when the previous version is tagged.
+## v4 Latency hiding
+- [x] docs/v4.md plan
+- [x] Commit in W, scoreboard, LSU slots, fill buffer, scheduler option
+- [x] Unit, core, random, arch tests; LSU formal
+- [x] Core formal: depth 34 (MinSP-PC) and 33 (IPDOM) pass; depth 45 runs as the `*_deep` tasks
+- [x] Quartus, Yosys, critical path; metrics, sweeps, ablation, plots
+- [x] Board run
+- [x] Exit gate recorded (1 of 6 memory-bound kernels at 1.5x), commit, tag v4
+
+## v5 FP32, atomics, graphics
+- [x] docs/v5.md plan; SoftFloat and TestFloat 3e built (RISC-V specialization)
+
+## v6
+- [x] docs/v6.md draft inputs (timing, memory clock, refresh postponement, two blocks per core)
+The full v6 plan is written in docs/v6.md when v5 is tagged.

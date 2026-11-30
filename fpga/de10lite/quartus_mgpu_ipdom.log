@@ -16,7 +16,7 @@ Info: Running Quartus Prime Shell
     Info: Altera and sold by Altera or its authorized distributors.  Please
     Info: refer to the Altera Software License Subscription Agreements 
     Info: on the Quartus Prime software download page.
-    Info: Processing started: Mon Nov 30 13:51:46 2026
+    Info: Processing started: Mon Nov 30 18:02:10 2026
 Info: Command: quartus_sh --flow compile mgpu -c mgpu_ipdom
 Info: Quartus(args): compile mgpu -c mgpu_ipdom
 Info: Project Name = C:/Users/user/Desktop/A/gpu/fpga/de10lite/mgpu
@@ -24,7 +24,7 @@ Info: Revision Name = mgpu_ipdom
 Info: *******************************************************************
 Info: Running Quartus Prime Analysis & Synthesis
     Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 30 13:51:47 2026
+    Info: Processing started: Mon Nov 30 18:02:11 2026
 Info: Command: quartus_map --read_settings_files=on --write_settings_files=off mgpu -c mgpu_ipdom
 Info (16303): High Performance Effort optimization mode selected -- timing performance will be prioritized at the potential cost of increased compilation time
 Info (20030): Parallel compilation is enabled and will use 16 of the 20 processors detected
@@ -47,7 +47,7 @@ Info (12021): Found 1 design units, including 1 entities, in source file /users/
 Info (12021): Found 1 design units, including 1 entities, in source file /users/user/desktop/a/gpu/rtl/core/mgpu_minkey.v
     Info (12023): Found entity 1: mgpu_minkey File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_minkey.v Line: 13
 Info (12021): Found 1 design units, including 1 entities, in source file /users/user/desktop/a/gpu/rtl/core/mgpu_lsu.v
-    Info (12023): Found entity 1: mgpu_lsu File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 25
+    Info (12023): Found entity 1: mgpu_lsu File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 31
 Info (12021): Found 1 design units, including 1 entities, in source file /users/user/desktop/a/gpu/rtl/core/mgpu_core.v
     Info (12023): Found entity 1: mgpu_core File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 29
 Info (12021): Found 1 design units, including 1 entities, in source file /users/user/desktop/a/gpu/rtl/mem/sdram_ctrl.v
@@ -94,28 +94,28 @@ Info (12133): Instantiated megafunction "alt_jtag_atlantic:u_jtag" with the foll
 Info (12128): Elaborating entity "sld_jtag_endpoint_adapter" for hierarchy "alt_jtag_atlantic:u_jtag|sld_jtag_endpoint_adapter:inst" File: c:/altera_lite/25.1std/quartus/libraries/megafunctions/alt_jtag_atlantic.v Line: 276
 Info (12128): Elaborating entity "sld_jtag_endpoint_adapter_impl" for hierarchy "alt_jtag_atlantic:u_jtag|sld_jtag_endpoint_adapter:inst|sld_jtag_endpoint_adapter_impl:sld_jtag_endpoint_adapter_impl_inst" File: c:/altera_lite/25.1std/quartus/libraries/megafunctions/sld_jtag_endpoint_adapter.vhd Line: 232
 Info (12128): Elaborating entity "mgpu_top" for hierarchy "mgpu_top:u_mgpu" File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 126
-Info (12128): Elaborating entity "host_if" for hierarchy "mgpu_top:u_mgpu|host_if:u_host" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 70
-Info (12128): Elaborating entity "mgpu_ctrl" for hierarchy "mgpu_top:u_mgpu|mgpu_ctrl:u_ctrl" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 127
-Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|ram_sdp:u_imem" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 146
-Info (12128): Elaborating entity "mgpu_core" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 197
-Info (10264): Verilog HDL Case Statement information at mgpu_core.v(853): all case item expressions in this case statement are onehot File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 853
-Info (12128): Elaborating entity "mgpu_decode" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_decode:u_dec_r" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 193
-Info (12128): Elaborating entity "mgpu_regfile" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 204
+Info (12128): Elaborating entity "host_if" for hierarchy "mgpu_top:u_mgpu|host_if:u_host" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 72
+Info (12128): Elaborating entity "mgpu_ctrl" for hierarchy "mgpu_top:u_mgpu|mgpu_ctrl:u_ctrl" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 129
+Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|ram_sdp:u_imem" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 148
+Info (12128): Elaborating entity "mgpu_core" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 199
+Warning (10036): Verilog HDL or VHDL warning at mgpu_core.v(437): object "mem_start" assigned a value but never read File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 437
+Info (12128): Elaborating entity "mgpu_decode" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_decode:u_dec_r" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 216
+Info (12128): Elaborating entity "mgpu_regfile" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 227
 Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[0].u_copy_a" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_regfile.v Line: 34
-Info (12128): Elaborating entity "mgpu_alu" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_alu:g_lane[0].u_alu" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 277
-Info (12128): Elaborating entity "mgpu_mul" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_mul:g_lane[0].u_mul" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 286
-Info (12128): Elaborating entity "mgpu_lsu" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 502
-Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:g_bank[0].g_byte[0].u_ram" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 154
-Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_tag" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 247
-Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_data" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 251
-Info (12128): Elaborating entity "mgpu_div" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_div:g_div[0].u_div" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 521
-Info (12128): Elaborating entity "mgpu_minkey" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_minkey:u_minkey" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 660
-Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|ram_sdp:g_tab.u_tab" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 675
-Info (12128): Elaborating entity "mem_arb" for hierarchy "mgpu_top:u_mgpu|mem_arb:u_arb" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 234
+Info (12128): Elaborating entity "mgpu_alu" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_alu:g_lane[0].u_alu" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 300
+Info (12128): Elaborating entity "mgpu_mul" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_mul:g_lane[0].u_mul" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 309
+Info (12128): Elaborating entity "mgpu_lsu" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 547
+Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:g_bank[0].g_byte[0].u_ram" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 210
+Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_tag" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 296
+Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_data" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 300
+Info (12128): Elaborating entity "mgpu_div" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_div:g_div[0].u_div" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 572
+Info (12128): Elaborating entity "mgpu_minkey" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_minkey:u_minkey" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 708
+Info (12128): Elaborating entity "ram_sdp" for hierarchy "mgpu_top:u_mgpu|mgpu_core:u_core|ram_sdp:g_tab.u_tab" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 723
+Info (12128): Elaborating entity "mem_arb" for hierarchy "mgpu_top:u_mgpu|mem_arb:u_arb" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 236
 Info (12128): Elaborating entity "rr_arb" for hierarchy "mgpu_top:u_mgpu|mem_arb:u_arb|rr_arb:u_rr" File: C:/Users/user/Desktop/A/gpu/rtl/mem/mem_arb.v Line: 45
-Info (12128): Elaborating entity "sdram_ctrl" for hierarchy "mgpu_top:u_mgpu|sdram_ctrl:u_sdram" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 260
+Info (12128): Elaborating entity "sdram_ctrl" for hierarchy "mgpu_top:u_mgpu|sdram_ctrl:u_sdram" File: C:/Users/user/Desktop/A/gpu/rtl/soc/mgpu_top.v Line: 262
 Info (11170): Starting IP generation for the debug fabric: alt_sld_fab.
-Info (11172): 2026.11.30.13:52:00 Progress: Loading sld45fd04f4/alt_sld_fab_wrapper_hw.tcl
+Info (11172): 2026.11.30.18:02:22 Progress: Loading sld45fd04f4/alt_sld_fab_wrapper_hw.tcl
 Info (11172): Alt_sld_fab.alt_sld_fab: SLD fabric agents which did not specify prefer_host were connected to JTAG
 Info (11172): Alt_sld_fab: Generating "alt_sld_fab" for QUARTUS_SYNTH
 Info (11172): Alt_sld_fab: "alt_sld_fab" instantiated alt_sld_fab "alt_sld_fab"
@@ -140,9 +140,9 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/ip/s
     Info (12023): Found entity 1: alt_sld_fab_alt_sld_fab_splitter File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/db/ip/sld45fd04f4/submodules/alt_sld_fab_alt_sld_fab_splitter.sv Line: 3
 Info (276014): Found 4 instances of uninferred RAM logic
     Info (276004): RAM logic "mgpu_top:u_mgpu|mem_arb:u_arb|own_q" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/mem/mem_arb.v Line: 70
-    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|fq_line" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 191
-    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|stk_m" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 613
-    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|fq_lanes" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 190
+    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|fq_slot" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 133
+    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|stk_m" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 661
+    Info (276004): RAM logic "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|fq_lanes" is uninferred due to inappropriate RAM size File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_lsu.v Line: 134
 Info (19000): Inferred 52 megafunctions from design logic
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_tag|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
@@ -178,41 +178,7 @@ Info (19000): Inferred 52 megafunctions from design logic
         Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
         Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
         Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[7].u_copy_b|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[6].u_copy_a|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[6].u_copy_b|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
         Info (286033): Parameter WIDTH_A set to 32
         Info (286033): Parameter WIDTHAD_A set to 8
@@ -246,41 +212,7 @@ Info (19000): Inferred 52 megafunctions from design logic
         Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
         Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
         Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[5].u_copy_b|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[4].u_copy_a|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[4].u_copy_b|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
         Info (286033): Parameter WIDTH_A set to 32
         Info (286033): Parameter WIDTHAD_A set to 8
@@ -314,41 +246,7 @@ Info (19000): Inferred 52 megafunctions from design logic
         Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
         Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
         Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[3].u_copy_b|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[2].u_copy_a|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[2].u_copy_b|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
         Info (286033): Parameter WIDTH_A set to 32
         Info (286033): Parameter WIDTHAD_A set to 8
@@ -382,41 +280,7 @@ Info (19000): Inferred 52 megafunctions from design logic
         Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
         Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
         Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[1].u_copy_b|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[0].u_copy_a|mem_rtl_0" 
-        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
-        Info (286033): Parameter WIDTH_A set to 32
-        Info (286033): Parameter WIDTHAD_A set to 8
-        Info (286033): Parameter NUMWORDS_A set to 256
-        Info (286033): Parameter WIDTH_B set to 32
-        Info (286033): Parameter WIDTHAD_B set to 8
-        Info (286033): Parameter NUMWORDS_B set to 256
-        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
-        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
-        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
-        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
-        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
-        Info (286033): Parameter INDATA_ACLR_A set to NONE
-        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
-        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
-        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
-    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[0].u_copy_b|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
         Info (286033): Parameter WIDTH_A set to 32
         Info (286033): Parameter WIDTHAD_A set to 8
@@ -449,6 +313,142 @@ Info (19000): Inferred 52 megafunctions from design logic
         Info (286033): Parameter INDATA_ACLR_A set to NONE
         Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
         Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_833373e0.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[7].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[6].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[5].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[4].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[3].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[2].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[1].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
+        Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
+    Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_regfile:u_regfile|ram_sdp:g_lane[0].u_copy_b|mem_rtl_0" 
+        Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
+        Info (286033): Parameter WIDTH_A set to 32
+        Info (286033): Parameter WIDTHAD_A set to 8
+        Info (286033): Parameter NUMWORDS_A set to 256
+        Info (286033): Parameter WIDTH_B set to 32
+        Info (286033): Parameter WIDTHAD_B set to 8
+        Info (286033): Parameter NUMWORDS_B set to 256
+        Info (286033): Parameter ADDRESS_ACLR_A set to NONE
+        Info (286033): Parameter OUTDATA_REG_B set to UNREGISTERED
+        Info (286033): Parameter ADDRESS_ACLR_B set to NONE
+        Info (286033): Parameter OUTDATA_ACLR_B set to NONE
+        Info (286033): Parameter ADDRESS_REG_B set to CLOCK0
+        Info (286033): Parameter INDATA_ACLR_A set to NONE
+        Info (286033): Parameter WRCONTROL_ACLR_A set to NONE
+        Info (286033): Parameter INIT_FILE set to db/mgpu_ipdom.ram0_ram_sdp_6fded16c.hdl.mif
         Info (286033): Parameter READ_DURING_WRITE_MODE_MIXED_PORTS set to OLD_DATA
     Info (276029): Inferred altsyncram megafunction from the following design logic: "mgpu_top:u_mgpu|mgpu_core:u_core|ram_sdp:g_tab.u_tab|mem_rtl_0" 
         Info (286033): Parameter OPERATION_MODE set to DUAL_PORT
@@ -879,7 +879,7 @@ Info (278001): Inferred 11 megafunctions from design logic
     Info (278003): Inferred multiplier megafunction ("lpm_mult") from the following logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_mul:g_lane[2].u_mul|Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_mul.v Line: 29
     Info (278003): Inferred multiplier megafunction ("lpm_mult") from the following logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_mul:g_lane[1].u_mul|Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_mul.v Line: 29
     Info (278003): Inferred multiplier megafunction ("lpm_mult") from the following logic: "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_mul:g_lane[0].u_mul|Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_mul.v Line: 29
-    Info (278003): Inferred multiplier megafunction ("lpm_mult") from the following logic: "mgpu_top:u_mgpu|mgpu_core:u_core|Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 366
+    Info (278003): Inferred multiplier megafunction ("lpm_mult") from the following logic: "mgpu_top:u_mgpu|mgpu_core:u_core|Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 388
 Info (12130): Elaborated megafunction instantiation "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_tag|altsyncram:mem_rtl_0"
 Info (12133): Instantiated megafunction "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_lsu:u_lsu|ram_sdp:u_tag|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -1022,8 +1022,8 @@ Info (12133): Instantiated megafunction "mgpu_top:u_mgpu|mgpu_core:u_core|mgpu_m
     Info (12134): Parameter "MAXIMIZE_SPEED" = "5"
 Info (12021): Found 1 design units, including 1 entities, in source file db/mult_ugs.tdf
     Info (12023): Found entity 1: mult_ugs File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/db/mult_ugs.tdf Line: 31
-Info (12130): Elaborated megafunction instantiation "mgpu_top:u_mgpu|mgpu_core:u_core|lpm_mult:Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 366
-Info (12133): Instantiated megafunction "mgpu_top:u_mgpu|mgpu_core:u_core|lpm_mult:Mult0" with the following parameter: File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 366
+Info (12130): Elaborated megafunction instantiation "mgpu_top:u_mgpu|mgpu_core:u_core|lpm_mult:Mult0" File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 388
+Info (12133): Instantiated megafunction "mgpu_top:u_mgpu|mgpu_core:u_core|lpm_mult:Mult0" with the following parameter: File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 388
     Info (12134): Parameter "LPM_WIDTHA" = "3"
     Info (12134): Parameter "LPM_WIDTHB" = "4"
     Info (12134): Parameter "LPM_WIDTHP" = "7"
@@ -1051,7 +1051,7 @@ Warning (13024): Output pins are stuck at VCC or GND
     Warning (13410): Pin "DRAM_CKE" is stuck at VCC File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 23
     Warning (13410): Pin "DRAM_CS_N" is stuck at GND File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 25
 Info (286031): Timing-Driven Synthesis is running on partition "Top"
-Info (17049): 18 registers lost all their fanouts during netlist optimizations.
+Info (17049): 15 registers lost all their fanouts during netlist optimizations.
 Info (128000): Starting physical synthesis optimizations for speed
 Info (332129): Detected timing requirements -- optimizing circuit to achieve only the specified requirements
 Info (332111): Found 4 clocks
@@ -1062,31 +1062,31 @@ Info (332111): Found 4 clocks
     Info (332111):   20.000 u_pll|auto_generated|pll1|clk[0]
     Info (332111):   20.000 u_pll|auto_generated|pll1|clk[1]
 Info (128002): Starting physical synthesis algorithm register retiming
-Info (128003): Physical synthesis algorithm register retiming complete: estimated slack improvement of 1786 ps
+Info (128003): Physical synthesis algorithm register retiming complete: estimated slack improvement of 1790 ps
 Info (128002): Starting physical synthesis algorithm combinational resynthesis using boolean division
 Info (128003): Physical synthesis algorithm combinational resynthesis using boolean division complete: estimated slack improvement of 0 ps
-Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:10
+Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:11
 Info (16010): Generating hard_block partition "hard_block:auto_generated_inst"
     Info (16011): Adding 1 node(s), including 0 DDIO, 1 PLL, 0 transceiver and 0 LCELL
 Warning (21074): Design contains 1 input pin(s) that do not drive logic
     Warning (15610): No output dependent on input pin "KEY[1]" File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 18
-Info (21057): Implemented 30327 device resources after synthesis - the final resource count might be different
+Info (21057): Implemented 33478 device resources after synthesis - the final resource count might be different
     Info (21058): Implemented 6 input pins
     Info (21059): Implemented 34 output pins
     Info (21060): Implemented 16 bidirectional pins
-    Info (21061): Implemented 29252 logic cells
+    Info (21061): Implemented 32403 logic cells
     Info (21064): Implemented 953 RAM segments
     Info (21065): Implemented 1 PLLs
     Info (21062): Implemented 64 DSP elements
-Info: Quartus Prime Analysis & Synthesis was successful. 0 errors, 12 warnings
-    Info: Peak virtual memory: 5374 megabytes
-    Info: Processing ended: Mon Nov 30 13:53:26 2026
-    Info: Elapsed time: 00:01:39
-    Info: Total CPU time (on all processors): 00:01:51
+Info: Quartus Prime Analysis & Synthesis was successful. 0 errors, 13 warnings
+    Info: Peak virtual memory: 5378 megabytes
+    Info: Processing ended: Mon Nov 30 18:03:39 2026
+    Info: Elapsed time: 00:01:28
+    Info: Total CPU time (on all processors): 00:01:41
 Info: *******************************************************************
 Info: Running Quartus Prime Fitter
     Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 30 13:53:27 2026
+    Info: Processing started: Mon Nov 30 18:03:40 2026
 Info: Command: quartus_fit --read_settings_files=off --write_settings_files=off mgpu -c mgpu_ipdom
 Info: qfit2_default_script.tcl version: #1
 Info: Project  = mgpu
@@ -1271,15 +1271,15 @@ Info (176353): Automatically promoted node rst_sync_q[1]  File: C:/Users/user/De
     Info (176355): Automatically promoted destinations to use location or clock signal Global Clock
     Info (176356): Following destination nodes may be non-global or may not use global or regional clocks
         Info (176357): Destination node mgpu_top:u_mgpu|sdram_ctrl:u_sdram|sd_a_o[10] File: C:/Users/user/Desktop/A/gpu/rtl/mem/sdram_ctrl.v Line: 164
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[236] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[235] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[234] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[233] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[232] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[231] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[230] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[229] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
-        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[228] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 704
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[236] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[235] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[234] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[233] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[232] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[231] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[230] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[229] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
+        Info (176357): Destination node mgpu_top:u_mgpu|mgpu_core:u_core|x_opa[228] File: C:/Users/user/Desktop/A/gpu/rtl/core/mgpu_core.v Line: 756
         Info (176358): Non-global destination nodes limited to 10 nodes
 Info (176233): Starting register packing
 Warning (176251): Ignoring some wildcard destinations of fast I/O register assignments
@@ -1292,24 +1292,24 @@ Info (176235): Finished register packing
     Extra Info (176220): Created 217 register duplicates
 Warning (15064): PLL "altpll:u_pll|altpll_mf81:auto_generated|pll1" output port clk[1] feeds output pin "DRAM_CLK~output" via non-dedicated routing -- jitter performance depends on switching rate of other design elements. Use PLL dedicated clock outputs to ensure jitter performance File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/db/altpll_mf81.tdf Line: 28
 Info (128000): Starting physical synthesis optimizations for speed
-Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:06
-Info (171121): Fitter preparation operations ending: elapsed time is 00:00:24
+Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:04
+Info (171121): Fitter preparation operations ending: elapsed time is 00:00:20
 Info (14896): Fitter has disabled Advanced Physical Optimization because it is not supported for the current family.
 Info (170189): Fitter placement preparation operations beginning
 Info (170190): Fitter placement preparation operations ending: elapsed time is 00:00:05
 Info (170191): Fitter placement operations beginning
 Info (170137): Fitter placement was successful
-Info (170192): Fitter placement operations ending: elapsed time is 00:01:50
+Info (170192): Fitter placement operations ending: elapsed time is 00:01:15
 Info (170193): Fitter routing operations beginning
-Info (170195): Router estimated average interconnect usage is 21% of the available device resources
-    Info (170196): Router estimated peak interconnect usage is 62% of the available device resources in the region that extends from location X45_Y11 to location X55_Y21
-Info (170194): Fitter routing operations ending: elapsed time is 00:01:30
-Info (11888): Total time spent on timing analysis during the Fitter is 37.90 seconds.
+Info (170195): Router estimated average interconnect usage is 22% of the available device resources
+    Info (170196): Router estimated peak interconnect usage is 65% of the available device resources in the region that extends from location X33_Y11 to location X44_Y21
+Info (170194): Fitter routing operations ending: elapsed time is 00:01:41
+Info (11888): Total time spent on timing analysis during the Fitter is 33.63 seconds.
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
-Info (11218): Fitter post-fit operations ending: elapsed time is 00:00:15
+Info (11218): Fitter post-fit operations ending: elapsed time is 00:00:13
 Warning (169177): 19 pins must meet Intel FPGA requirements for 3.3-, 3.0-, and 2.5-V interfaces. For more information, refer to AN 447: Interfacing MAX 10 Devices with 3.3/3.0/2.5-V LVTTL/LVCMOS I/O Systems.
     Info (169178): Pin KEY[1] uses I/O standard 3.3-V LVTTL at A7 File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 18
     Info (169178): Pin DRAM_DQ[0] uses I/O standard 3.3-V LVTTL at Y21 File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 26
@@ -1332,27 +1332,27 @@ Warning (169177): 19 pins must meet Intel FPGA requirements for 3.3-, 3.0-, and 
     Info (169178): Pin KEY[0] uses I/O standard 3.3-V LVTTL at B8 File: C:/Users/user/Desktop/A/gpu/fpga/de10lite/de10lite_top.v Line: 18
 Info (144001): Generated suppressed messages file C:/Users/user/Desktop/A/gpu/fpga/de10lite/output_files_ipdom/mgpu_ipdom.fit.smsg
 Info: Quartus Prime Fitter was successful. 0 errors, 66 warnings
-    Info: Peak virtual memory: 7086 megabytes
-    Info: Processing ended: Mon Nov 30 13:57:51 2026
-    Info: Elapsed time: 00:04:24
-    Info: Total CPU time (on all processors): 00:15:05
+    Info: Peak virtual memory: 7111 megabytes
+    Info: Processing ended: Mon Nov 30 18:07:31 2026
+    Info: Elapsed time: 00:03:51
+    Info: Total CPU time (on all processors): 00:13:09
 Info: *******************************************************************
 Info: Running Quartus Prime Assembler
     Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 30 13:57:52 2026
+    Info: Processing started: Mon Nov 30 18:07:31 2026
 Info: Command: quartus_asm --read_settings_files=off --write_settings_files=off mgpu -c mgpu_ipdom
 Info (115031): Writing out detailed assembly data for power analysis
 Info (115030): Assembler is generating device programming files
 Info: Quartus Prime Assembler was successful. 0 errors, 0 warnings
-    Info: Peak virtual memory: 4929 megabytes
-    Info: Processing ended: Mon Nov 30 13:57:56 2026
+    Info: Peak virtual memory: 4945 megabytes
+    Info: Processing ended: Mon Nov 30 18:07:35 2026
     Info: Elapsed time: 00:00:04
-    Info: Total CPU time (on all processors): 00:00:04
+    Info: Total CPU time (on all processors): 00:00:03
 Info (293026): Skipped module Power Analyzer due to the assignment FLOW_ENABLE_POWER_ANALYZER
 Info: *******************************************************************
 Info: Running Quartus Prime Timing Analyzer
     Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 30 13:57:57 2026
+    Info: Processing started: Mon Nov 30 18:07:36 2026
 Info: Command: quartus_sta mgpu -c mgpu_ipdom
 Info: qsta_default_script.tcl version: #1
 Info (20030): Parallel compilation is enabled and will use 16 of the 20 processors detected
@@ -1487,135 +1487,135 @@ Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Tim
 Info: Found TIMING_ANALYZER_REPORT_SCRIPT_INCLUDE_DEFAULT_ANALYSIS = ON
 Info: Analyzing Slow 1200mV 85C Model
 Info: Can't run Report Timing Closure Recommendations. The current device family is not supported.
-Info (332146): Worst-case setup slack is 1.247
+Info (332146): Worst-case setup slack is 1.491
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     1.247               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    10.893               0.000 sdram_clk 
-    Info (332119):    46.512               0.000 altera_reserved_tck 
-Info (332146): Worst-case hold slack is 0.338
+    Info (332119):     1.491               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    11.701               0.000 sdram_clk 
+    Info (332119):    47.027               0.000 altera_reserved_tck 
+Info (332146): Worst-case hold slack is 0.340
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.338               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     0.340               0.000 altera_reserved_tck 
-    Info (332119):     2.497               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 12.588
+    Info (332119):     0.368               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     2.474               0.000 sdram_clk 
+Info (332146): Worst-case recovery slack is 14.793
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    12.588               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    48.127               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 1.085
+    Info (332119):    14.793               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    48.095               0.000 altera_reserved_tck 
+Info (332146): Worst-case removal slack is 1.069
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     1.085               0.000 altera_reserved_tck 
-    Info (332119):     5.432               0.000 u_pll|auto_generated|pll1|clk[0] 
-Info (332146): Worst-case minimum pulse width slack is 9.582
+    Info (332119):     1.069               0.000 altera_reserved_tck 
+    Info (332119):     3.488               0.000 u_pll|auto_generated|pll1|clk[0] 
+Info (332146): Worst-case minimum pulse width slack is 9.613
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     9.582               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     9.613               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     9.820               0.000 clk50 
     Info (332119):     9.853               0.000 u_pll|auto_generated|pll1|clk[1] 
     Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.572               0.000 altera_reserved_tck 
+    Info (332119):    49.571               0.000 altera_reserved_tck 
 Info (332114): Report Metastability: Found 10 synchronizer chains.
     Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
     Info (332114): Number of Synchronizer Chains Found: 10
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 18.680 ns
+    Info (332114): Worst Case Available Settling Time: 17.999 ns
 Info: Analyzing Slow 1200mV 0C Model
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
 Info (332097): The following timing edges are non-unate.  The Timing Analyzer will assume pos-unate behavior for these edges in the clock network.
     Info (332098): Cell: altera_internal_jtag  from: tck  to: tckutap
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info (332146): Worst-case setup slack is 2.648
+Info (332146): Worst-case setup slack is 2.962
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     2.648               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    11.092               0.000 sdram_clk 
-    Info (332119):    46.798               0.000 altera_reserved_tck 
-Info (332146): Worst-case hold slack is 0.293
+    Info (332119):     2.962               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    11.845               0.000 sdram_clk 
+    Info (332119):    47.276               0.000 altera_reserved_tck 
+Info (332146): Worst-case hold slack is 0.305
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.293               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     0.305               0.000 altera_reserved_tck 
-    Info (332119):     2.389               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 13.275
+    Info (332119):     0.313               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     2.344               0.000 sdram_clk 
+Info (332146): Worst-case recovery slack is 15.246
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    13.275               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    48.310               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 1.002
+    Info (332119):    15.246               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    48.271               0.000 altera_reserved_tck 
+Info (332146): Worst-case removal slack is 0.986
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     1.002               0.000 altera_reserved_tck 
-    Info (332119):     4.976               0.000 u_pll|auto_generated|pll1|clk[0] 
-Info (332146): Worst-case minimum pulse width slack is 9.600
+    Info (332119):     0.986               0.000 altera_reserved_tck 
+    Info (332119):     3.129               0.000 u_pll|auto_generated|pll1|clk[0] 
+Info (332146): Worst-case minimum pulse width slack is 9.630
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     9.600               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     9.630               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     9.830               0.000 clk50 
     Info (332119):     9.876               0.000 u_pll|auto_generated|pll1|clk[1] 
     Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.584               0.000 altera_reserved_tck 
+    Info (332119):    49.588               0.000 altera_reserved_tck 
 Info (332114): Report Metastability: Found 10 synchronizer chains.
     Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
     Info (332114): Number of Synchronizer Chains Found: 10
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 18.738 ns
+    Info (332114): Worst Case Available Settling Time: 18.108 ns
 Info: Analyzing Fast 1200mV 0C Model
 Info (332097): The following timing edges are non-unate.  The Timing Analyzer will assume pos-unate behavior for these edges in the clock network.
     Info (332098): Cell: altera_internal_jtag  from: tck  to: tckutap
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info (332146): Worst-case setup slack is 12.004
+Info (332146): Worst-case setup slack is 12.175
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    12.004               0.000 sdram_clk 
-    Info (332119):    12.013               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    48.920               0.000 altera_reserved_tck 
+    Info (332119):    12.175               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    12.441               0.000 sdram_clk 
+    Info (332119):    49.160               0.000 altera_reserved_tck 
 Info (332146): Worst-case hold slack is 0.147
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
     Info (332119):     0.147               0.000 altera_reserved_tck 
-    Info (332119):     0.158               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     0.148               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     2.075               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 16.371
+Info (332146): Worst-case recovery slack is 17.516
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    16.371               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    49.516               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 0.474
+    Info (332119):    17.516               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):    49.486               0.000 altera_reserved_tck 
+Info (332146): Worst-case removal slack is 0.468
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.474               0.000 altera_reserved_tck 
-    Info (332119):     2.644               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     0.468               0.000 altera_reserved_tck 
+    Info (332119):     1.705               0.000 u_pll|auto_generated|pll1|clk[0] 
 Info (332146): Worst-case minimum pulse width slack is 9.530
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
     Info (332119):     9.530               0.000 clk50 
-    Info (332119):     9.710               0.000 u_pll|auto_generated|pll1|clk[0] 
+    Info (332119):     9.711               0.000 u_pll|auto_generated|pll1|clk[0] 
     Info (332119):     9.974               0.000 u_pll|auto_generated|pll1|clk[1] 
     Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.286               0.000 altera_reserved_tck 
+    Info (332119):    49.283               0.000 altera_reserved_tck 
 Info (332114): Report Metastability: Found 10 synchronizer chains.
     Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
     Info (332114): Number of Synchronizer Chains Found: 10
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 19.443 ns
+    Info (332114): Worst Case Available Settling Time: 19.093 ns
 Info (332102): Design is not fully constrained for setup requirements
 Info (332102): Design is not fully constrained for hold requirements
 Info: Quartus Prime Timing Analyzer was successful. 0 errors, 61 warnings
-    Info: Peak virtual memory: 5306 megabytes
-    Info: Processing ended: Mon Nov 30 13:58:08 2026
-    Info: Elapsed time: 00:00:11
+    Info: Peak virtual memory: 5323 megabytes
+    Info: Processing ended: Mon Nov 30 18:07:45 2026
+    Info: Elapsed time: 00:00:09
     Info: Total CPU time (on all processors): 00:00:36
-Info (293000): Quartus Prime Full Compilation was successful. 0 errors, 139 warnings
+Info (293000): Quartus Prime Full Compilation was successful. 0 errors, 140 warnings
 Info (23030): Evaluation of Tcl script c:/altera_lite/25.1std/quartus/common/tcl/internal/qsh_flow.tcl was successful
-Info: Quartus Prime Shell was successful. 0 errors, 139 warnings
+Info: Quartus Prime Shell was successful. 0 errors, 140 warnings
     Info: Peak virtual memory: 4675 megabytes
-    Info: Processing ended: Mon Nov 30 13:58:08 2026
-    Info: Elapsed time: 00:06:22
-    Info: Total CPU time (on all processors): 00:00:01
+    Info: Processing ended: Mon Nov 30 18:07:46 2026
+    Info: Elapsed time: 00:05:36
+    Info: Total CPU time (on all processors): 00:00:00

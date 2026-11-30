@@ -22,3 +22,4 @@ sw/build/
 fpga/de10lite/output_files_*/
 fpga/de10lite/serv_req_info.txt
 fpga/de10lite/*.qws
+*.v.out

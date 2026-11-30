@@ -8,7 +8,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 - Audit of the original specification: [docs/AUDIT.md](docs/AUDIT.md)
 - Design decisions with sources: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Hardware description: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md)
+- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md), [docs/v4.md](docs/v4.md)
 - Measured numbers across versions: [RESULTS.md](RESULTS.md)
 
 ## Status
@@ -19,9 +19,30 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v1 | 7-stage pipeline, round-robin warps, RV32M | tagged `v1` (docs/v1.md) |
 | v2 | Divergence: MinSP-PC and IPDOM stack | tagged `v2` (docs/v2.md) |
 | v3 | Coalescer, L1, shared memory, barrier, interleaved stacks | tagged `v3` (docs/v3.md) |
-| v4 | Scoreboard, outstanding misses, greedy-then-oldest | planned |
+| v4 | Scoreboard, load instructions in flight, greedy-then-oldest (option) | tagged `v4` (docs/v4.md) |
 | v5 | FP32 (Zfinx), shared-memory atomics, graphics | planned |
 | v6 | Scale and close timing | planned |
+
+## Where the cycles go (v4, sim)
+
+Each cycle either issues a warp instruction or has exactly one stall cause (docs/SPEC.md §8).
+"Retired" is the share of cycles that issue an instruction that then commits; "replayed" is the share that issue an instruction that is replayed (busy LSU or scoreboard hazard). The values are % of cycles, from `results/v4/sim.csv`.
+
+| Kernel | Retired | Replayed | mem | dep | wb | bar | idle |
+|---|---|---|---|---|---|---|---|
+| alu_long | 99.9 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 |
+| mandelbrot_i (MinSP-PC) | 55.2 | 0.7 | 0.9 | 42.0 | 0.3 | 0.0 | 0.9 |
+| bitonic (MinSP-PC) | 53.4 | 14.1 | 29.7 | 1.2 | 1.3 | 0.0 | 0.3 |
+| saxpy_i | 44.0 | 18.0 | 36.7 | 0.1 | 1.0 | 0.0 | 0.2 |
+| saxpy_gs | 16.8 | 36.8 | 45.9 | 0.1 | 0.4 | 0.0 | 0.0 |
+| matmul_n | 63.5 | 16.9 | 14.9 | 0.2 | 4.4 | 0.0 | 0.0 |
+| matmul_t | 63.3 | 16.3 | 15.5 | 0.5 | 4.4 | 0.0 | 0.0 |
+| transpose_p9 | 41.0 | 11.0 | 44.6 | 2.3 | 0.8 | 0.2 | 0.1 |
+| reduce | 63.0 | 5.4 | 14.0 | 15.2 | 0.3 | 1.6 | 0.4 |
+
+- `mem`: a warp waits for a load or divide result, the skid buffer or the dividers. saxpy_gs uses 87 % of the SDRAM bandwidth, so its warps mostly wait for memory.
+- `dep`: every warp that could issue still has its instruction in the pipeline. A warp issues at most once per 9 cycles (7 stages and the 2-cycle selection), so the 8 warps of a block must all be ready to fill the pipeline. In mandelbrot_i the warps end at different times, and the block tail runs with fewer warps.
+- RESULTS.md has the breakdown for every kernel and version.
 
 ## Repository
 

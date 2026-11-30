@@ -412,3 +412,22 @@ def run_isa(launch: Launch, version: int, trace: list | None = None, reconv: str
             total.by_class[k] = total.by_class.get(k, 0) + v
     outs = {k: m.read_global(a, n) for k, (a, n) in launch.outputs.items()}
     return outs, total
+
+
+def matmul_g(version: int, n: int = 32, seed: int = 2, bdim: int = 64) -> Launch:
+    """matmul_i with a bounds check: any block size (IPC-against-warps sweep, v4)."""
+    log2n = n.bit_length() - 1
+    rng = np.random.default_rng(seed)
+    a = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    b = rng.integers(-100, 100, (n, n), dtype=np.int32)
+    heap = Heap()
+    aa, ba, ca = heap.put(a), heap.put(b), heap.zeros(4 * n * n)
+    ref = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.int32)
+
+    def check(out):
+        _expect("matmul_g.c", np.frombuffer(out["c"], np.int32).reshape(n, n), ref)
+
+    return Launch("matmul_g", build_kernel("sw/kernels/matmul_g.c", version), bdim,
+                  (n * n + bdim - 1) // bdim,
+                  heap.items + [(ARGS_ADDR, args_bytes(aa, ba, ca, log2n))],
+                  {"c": (ca, 4 * n * n)}, check, meta={"n": n})

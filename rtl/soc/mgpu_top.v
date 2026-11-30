@@ -11,7 +11,7 @@
 //              0x0100_0000 IPDOM table (write only, one entry per IMEM word), 0x8 SDRAM,
 //              0xF control registers. Other host addresses read 0 and ignore writes.
 module mgpu_top #(
-  parameter integer Version    = 3,
+  parameter integer Version    = 4,
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
@@ -19,7 +19,9 @@ module mgpu_top #(
   parameter integer InitCycles = 10000,
   parameter integer RdExtra    = 0,
   parameter integer ImemAw     = 11,   // IMEM words = 2^ImemAw (11: 8 KB)
-  parameter integer Reconv     = 0     // 0 MinSP-PC, 1 IPDOM stack (v2)
+  parameter integer Reconv     = 0,    // 0 MinSP-PC, 1 IPDOM stack (v2)
+  parameter integer LsuSlots   = 4,    // load instructions in flight in the LSU (v4)
+  parameter integer Sched      = 0     // 0 round-robin, 1 greedy-then-oldest (v4)
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -154,7 +156,7 @@ module mgpu_top #(
   wire [15:0]  core_wmask;
 
   mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes),
-              .ImemAw(ImemAw), .Reconv(Reconv)) u_core (
+              .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched)) u_core (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
     .start_i       (core_start),

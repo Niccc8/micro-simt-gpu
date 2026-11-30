@@ -247,6 +247,27 @@ Sources are listed at the end with the date they were read.
   3. Tiled kernel: 16 × 32 C tile per block, 2 × 4 outputs per thread, pointer-walking inner loop (no unroll). Naive kernel: matmul_i at the same size (64 × 64).
 - **Reason:** These are the common CUDA forms of both kernels. Both versions of each kernel are reported.
 
+### D-42 Commit in W, register write later (v4)
+- **Context:** v1–v3 committed a long instruction (next PC, selection) at its writeback, so the warp waited for every load. A scoreboard needs the warp to go on.
+- **Options:** (a) keep the commit at writeback and let a second commit port retire later instructions; (b) commit every instruction in W and let the writeback only write the register file.
+- **Choice:** (b). A load or divide has next PC = pc + 4, and X checks all its faults, so W can commit it. Its writeback writes the register and clears the scoreboard bit.
+- **Reason:** One commit source keeps the selection logic of v2 unchanged. The barrel rule (one instruction per warp between S and W) also stays, so ALU results need no forwarding.
+
+### D-43 Scoreboard check and wait (v4)
+- **Choice:** One pending bit per warp and register. D takes a copy of the warp's bits in the cycle of the register read; R checks rs1, rs2 (as the decoder marks them used) and rd; X replays the instruction on a hazard. The replayed warp waits until exactly the registers of that instruction are no longer pending.
+- **Reason:** The copy in D makes a writeback in the same cycle as the register read count as pending, so stale data cannot pass (formal checks that an instruction never proceeds with a pending register). The first build woke the warp at any writeback of its own; `lw a; lw b; mul a, b` then replayed twice. The exact wait removed those replays.
+
+### D-44 LSU slots and "no fill" (v4)
+- **Choice:** 4 slots (load instructions waiting for data). A store marks the reads of its line that are still in flight "no fill". One data extractor: a fill that meets shared-pass data waits one cycle in a fill buffer (the first build instead repeated the shared pass, which halved the pass rate: shstride_8 took 2,612 cycles against 1,645 in v3; with the buffer, 1,741); an L1 hit waits for a fill.
+- **Measurements [sim], round-robin:** matmul_n 1,060,507 cycles with 1 slot, 634,398 with 2, 599,766 with 4 (v3: 987,253). See RESULTS.md for the full ablation.
+- **Reason:** With 2 slots, two loads that wait for misses block all further loads. The "no fill" mark keeps L1 equal to memory when a store passes an older fill of the same line.
+
+### D-45 Scheduler: round-robin stays the default (v4)
+- **Context:** The plan named greedy-then-oldest (GTO).
+- **Measurement [sim], 4 slots:** round-robin is as fast or faster on every kernel of the ablation, for example matmul_n 599,766 (RR) against 663,655 cycles (GTO), matmul_t 257,055 against 295,875. In the IPC-against-warps sweep, GTO is slightly faster only for matmul_g with 5 to 7 warps (for example 71,630 against 75,430 cycles with 7 warps).
+- **Choice:** `Sched = 0` (round-robin) is the default; GTO stays as `Sched = 1` for the ablation.
+- **Reason:** The barrel rule already stops a warp from issuing twice in a row, so "greedy" cannot keep one warp running. Oldest-first then lets warp 0 take most LSU starts, while round-robin spreads the misses of all warps evenly over time.
+
 ---
 
 ## Sources (read 2026-11-29)

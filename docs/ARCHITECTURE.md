@@ -4,7 +4,7 @@ This document describes the MGPU hardware at the most recent tagged version.
 Each version adds one feature. docs/vN.md gives the plan and the results of version N.
 docs/SPEC.md is the specification of record.
 
-Current version: **v3** (pipelined, multithreaded, RV32M, branch divergence, memory system).
+Current version: **v4** (pipelined, multithreaded, RV32M, branch divergence, memory system, latency hiding).
 
 ## 1. System
 
@@ -42,16 +42,23 @@ The warps share one 7-stage pipeline. One warp instruction can start in every cy
 
 | Stage | Work |
 |---|---|
-| S | Select a ready warp in round-robin order. Register the warp, its issue PC and its issue mask. |
+| S | Select a ready warp in round-robin order (greedy-then-oldest as an option). Register the warp, its issue PC and its issue mask. |
 | F | Read the instruction from IMEM. |
 | D | Send the rs1 and rs2 addresses to the register file. |
 | R | Select the operands. Register them. |
 | X | ALU, branch compare, address adder, CSR read, faults. Start the multiply. Send loads, stores, fences and divides to the long-latency unit (LLU). |
 | M | Finish the multiply. Other results wait here for one cycle. |
-| W | Write rd. Write the next PC. Make the warp ready again. |
+| W | Commit every instruction: write the next PC and (except loads and divides) rd. Make the warp ready again. |
 
-A warp is ready when it has live threads, no instruction in the pipeline or the LLU, and no barrier wait.
-This rule (one instruction in flight per warp) removes all data and control hazards. No forwarding and no branch prediction are necessary.
+A warp is ready when it has live threads, no instruction between S and W, no barrier wait, and no scoreboard wait.
+One instruction between S and W per warp removes the hazards between ALU instructions and all control hazards. No forwarding and no branch prediction are necessary.
+
+### 3.0 Scoreboard (v4)
+
+A load or divide commits in W, but writes its register later. Each warp has one pending bit per register.
+- A load or divide with rd ≠ x0 sets the bit when it leaves X.
+- Its writeback writes the register and clears the bit.
+- D copies the warp's bits in the cycle of the register read. R checks the registers that the instruction uses (rs1, rs2, rd). On a hazard, X replays the instruction, and the warp waits until exactly those registers are written.
 
 ### 3.1 Divergence (v2)
 
@@ -69,16 +76,13 @@ Two selection schemes exist (parameter `Reconv`):
 
 The IPDOM reconvergence PCs come from a table that `tools/ipdom.py` computes from the ELF; the host writes it at 0x0100_0000.
 
-### 3.2 Long-latency unit (v3)
+### 3.2 Long instructions (v3, v4)
 
-The LLU holds one long instruction at a time:
-- A load, store or fence goes to the LSU (section 4).
+- A load, store or fence goes to the LSU (section 4). If the LSU front end cannot take it, it waits in a one-entry skid buffer (D-37).
 - A divide uses 8 lane dividers in parallel (34 cycles).
+- A divide that finds the dividers busy, or a memory instruction that finds the skid buffer full, is replayed: the warp keeps its PC and tries again later.
 
-A memory instruction that finds the LLU busy waits in a one-entry skid buffer. It starts in the cycle when the LLU finishes (D-37).
-A divide, or an instruction that finds the skid buffer full, is replayed: the warp keeps its PC and tries again later.
-
-A finished result moves to the writeback buffer. The buffer writes in the first cycle when W has no retiring instruction.
+A finished load or divide result moves to the writeback buffer. The buffer writes the register file in the first cycle when W does not write it.
 If the buffer waits one cycle, S inserts a bubble, which gives it a W slot 6 cycles later (D-39). So the register file needs only one write port.
 
 ### 3.3 Barrier (v3)
@@ -107,9 +111,10 @@ The first fault stops the kernel. The core reports the cause, the PC and the thr
 The priority is: illegal instruction, `ecall`/`ebreak`, memory faults (lowest lane first), fetch faults.
 After a fault, the scheduler stops. The core waits until the pipeline, the LLU and the stores are done, then reports the fault.
 
-## 4. Load-store unit (v3)
+## 4. Load-store unit (v3, v4)
 
-The LSU runs one warp instruction at a time. It serves the shared-memory lanes first, then the SDRAM lanes.
+The LSU front end runs one warp instruction at a time. It serves the shared-memory lanes first, then the SDRAM lanes.
+v4: a load holds one of 4 slots. When the front end has sent all groups of a load, it takes the next instruction while the slot waits for its fills. A slot completes when all its reads are answered.
 
 **Shared memory.** 16 KB in 8 banks of 4 bytes (bank = address bits [4:2]); each bank is 4 byte-wide M9K RAMs.
 One pass per cycle. In each bank, the lowest pending lane is the leader.
@@ -124,7 +129,8 @@ L1 is direct-mapped: 512 lines of 16 bytes (8 KB), write-through, no-write-alloc
 The valid bits are flip-flops, so a launch or a `fence` clears them in one cycle.
 The misses of one instruction go to SDRAM back to back. An in-order queue of 4 entries gives each response its lanes.
 Stores are posted: a store instruction ends when SDRAM accepts its last line. Loads and stores use one in-order path to SDRAM, so a later load sees the new data.
-An operation ends in the cycle of its last data. The data of that cycle goes to the core through a bypass.
+One extractor turns line or bank data into lane values. A fill that arrives together with shared-pass data waits one cycle in a fill buffer.
+A store marks the reads of its line that are still in flight "no fill": their data still goes to the older load, but not into L1.
 
 ## 5. Memory map and SDRAM
 
@@ -162,11 +168,11 @@ The counters are 40 bits wide. They count while a kernel runs.
 | 0 | cycles |
 | 1 | warp instructions |
 | 2 | sum of active lanes |
-| 3 | cycles with memory work in progress (LLU busy or stores in flight) |
+| 3 | cycles with memory or divide work in progress (LSU, skid buffer or dividers busy) |
 | 4 | SDRAM bytes read |
 | 5 | SDRAM bytes written |
 | 6 | blocks done |
-| 7 | no-issue cycles: a warp waits for the LLU (`mem`) |
+| 7 | no-issue cycles: a warp waits for a memory or divide result, the skid buffer or the dividers (`mem`; v4: also scoreboard waits) |
 | 8 | no-issue cycles: warps wait for their own instruction (`dep`) |
 | 9 | no-issue cycles: bubble for an LLU write (`wb`) |
 | 10 | no-issue cycles: no live warp (`idle`) |

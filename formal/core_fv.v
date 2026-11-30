@@ -1,5 +1,5 @@
 `default_nettype none
-// core_fv - Formal harness for mgpu_core (small: 2 warps x 2 lanes, 16-word IMEM, 4-line L1,
+// core_fv - Formal harness for mgpu_core (small: 2 warps x 2 lanes, 16-word IMEM, 4-line L1, 2 LSU slots,
 // 2-word shared banks).
 // The solver chooses every instruction word, every grant and every memory response, within
 // the memory protocol: in-order responses, one per granted request, never more than 4 in
@@ -31,7 +31,7 @@ module core_fv #(
   wire        ev_sb, ev_hit, ev_miss, ev_txn, ev_conf;
 
   mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv), .L1Lines(4),
-              .ShWords(2)) u_dut (
+              .ShWords(2), .LsuSlots(2)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
     .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
     .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
@@ -56,9 +56,21 @@ module core_fv #(
   reg [2:0] out_q = 3'd0;
   always @(posedge clk_i)
     out_q <= out_q + {2'd0, mem_req && mem_gnt_i} - {2'd0, mem_rvalid_i};
+  // Two read responses never come in consecutive cycles (the SDRAM sends a burst per 8).
+  // The harness keeps its own queue of request types (write flags), in request order.
+  reg [3:0] qwe = 4'd0;
+  reg [1:0] qwp = 2'd0, qrp = 2'd0;
+  reg       rd_last = 1'b0;
+  wire      head_rd = !qwe[qrp];
+  always @(posedge clk_i) begin
+    if (mem_req && mem_gnt_i) begin qwe[qwp] <= mem_we; qwp <= qwp + 2'd1; end
+    if (mem_rvalid_i) qrp <= qrp + 2'd1;
+    rd_last <= mem_rvalid_i && head_rd;
+  end
   always @(*) begin
     if (mem_gnt_i) assume (mem_req && out_q < 3'd4);
     if (mem_rvalid_i) assume (out_q != 3'd0);
+    if (rd_last && head_rd) assume (!mem_rvalid_i);
   end
 endmodule
 `default_nettype wire
