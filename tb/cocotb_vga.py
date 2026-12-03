@@ -1,17 +1,19 @@
-"""VGA scan-out test on sim_top (v5): a framebuffer pattern in the SDRAM model (loaded by
-+sdram_load) must appear on the VGA pins, every source pixel as 2 x 2 display pixels.
+"""VGA scan-out tests on sim_top.
 
-The host enables the scan-out and sets the framebuffer address. The test then waits for a
-vertical sync, counts the 33 back-porch lines (hs rising edges), and samples the 640 x 480
-visible pixels in the middle of each pixel (2 clock cycles per pixel). It also checks the sync
-periods and that the frame counter register counts frames.
+vga_frame (v5): a framebuffer pattern in the SDRAM model (loaded by +sdram_load) must appear on
+the VGA pins, every source pixel as 2 x 2 display pixels. The host enables the scan-out and
+sets the framebuffer address. The test then waits for a vertical sync, counts the 33
+back-porch lines (hs rising edges), and samples the 640 x 480 visible pixels in the middle of
+each pixel (2 clock cycles per pixel). It also checks that the frame counter counts frames.
+queue_show (v6): SHOW commands of the launch queue change the scan-out address.
 """
 import os
 
 import cocotb
-from cocotb.triggers import FallingEdge, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 
 from host import CTRL, Host, start
+from mgpulib import queue_commands
 
 W, H = 320, 240
 FB = 0x8010_0000
@@ -74,3 +76,28 @@ async def vga_frame(dut):
     assert frames >= 2, f"frame counter advanced by {frames}"
     assert int(dut.sdram_errors_o.value) == 0
     dut._log.info(f"VGA frame matches; frame counter +{frames}; seed {os.environ.get('MGPU_SEED')}")
+
+
+@cocotb.test()
+async def queue_show(dut):
+    """v6 launch queue: SHOW sets the scan-out address at the next vertical sync, a second SHOW
+    waits until the first is on the screen, SHOWN counts them, and END stops the queue."""
+    host = Host(dut)
+    dut.dump_i.value = 0
+    await start(dut)
+    fb_a, fb_b, q = FB, FB + 0x2_0000, 0x8001_8000
+    await host.write(q, queue_commands([("show", fb_a), ("show", fb_b), ("end",)]))
+    await host.set_reg("vga_ctrl", 1)
+    await host.set_reg("qaddr", q)
+    await host.set_reg("qctrl", 1)
+    n = 0
+    while int(dut.status_o.value) & 0b1000:   # END: SHOW fb_b was accepted, fb_a is shown
+        await ClockCycles(dut.clk_i, 1000)
+        n += 1
+        assert n < 4000, "the queue did not reach END in two frames"
+    assert await host.reg("fb") == fb_a
+    assert await host.reg("qaddr") == q + 48
+    await FallingEdge(dut.vga_vs_o)           # start of the next vertical sync (frame pulse)
+    await ClockCycles(dut.clk_i, 8)
+    assert await host.reg("fb") == fb_b
+    assert await host.reg("shown") == 2

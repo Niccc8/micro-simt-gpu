@@ -319,6 +319,18 @@ Sources are listed at the end with the date they were read.
 - **Choice:** one mgpu_divsq (integer and FP). A start copies the operands of all lanes into two rotating registers; each step runs the bottom lane through the unit, shifts its result in at the top and rotates the rest. An inactive lane takes one cycle. No lane multiplexer, no lane decoder.
 - **Cost:** a warp divide takes about 35 cycles per active lane (v5: 34 cycles for an integer divide on all lanes). Of the measured kernels only transpose used an integer divide (`blk / tiles`, a power of two); it now uses a shift and a mask. fdiv.s and fsqrt.s were already lane after lane.
 
+### D-56 Launch queue in the controller (v6)
+- **Choice:** the controller reads 16-byte commands from SDRAM through the free arbiter client (3) and runs them without the host: LAUNCH {entry, argp, bdim, gdim}, SHOW {framebuffer}, JUMP {address}, END. A launch fault stops the queue. The counters clear when the queue starts, not at each queued launch.
+- **SHOW:** waits until the framebuffer of the previous SHOW is on the screen (taken at a vertical sync), then sets the next one. With three framebuffers a frame renders while the previous one waits for its vertical sync (triple buffering, no tearing).
+- **Reason:** v5 showed 0.28 frames/s because every launch went over the JTAG link (about 3.6 s per frame). The 3D demo writes one turn of the torus as commands once and loops with JUMP; the host only starts and stops it.
+- **Alternative rejected:** a frame counter that kernels read (a new CSR changes the ISA); per-frame argument blocks need no ISA change.
+
+### D-57 Timing: registered control (v6)
+- **Decode once:** X uses the control bits that R decoded, from registers; the second decoder goes.
+- **Counters:** each counter adds a registered increment (one cycle late; the totals are exact).
+- **Arbiter:** one request register between the client multiplexer and the SDRAM controller (one cycle more per request).
+- **Long-instruction starts:** see docs/v6.md section 4.3.
+
 ---
 
 ## Sources (read 2026-11-29)

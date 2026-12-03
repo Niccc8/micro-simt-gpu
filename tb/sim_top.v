@@ -22,7 +22,7 @@ module sim_top #(
   output wire        tx_valid_o,
   output wire [7:0]  tx_data_o,
   input  wire        tx_ready_i,
-  output wire [2:0]  status_o,
+  output wire [3:0]  status_o,
   output wire [3:0]  vga_r_o,
   output wire [3:0]  vga_g_o,
   output wire [3:0]  vga_b_o,
@@ -70,6 +70,7 @@ module sim_top #(
 
   sdram_model u_sdram (
     .clk_i     (clk_i),
+    .rst_ni    (rst_ni),
     .cke_i     (cke),
     .cs_ni     (cs_n),
     .ras_ni    (ras_n),

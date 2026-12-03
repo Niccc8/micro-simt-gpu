@@ -177,7 +177,10 @@ module mgpu_core #(
   reg [ImemAw-1:0] w_pc;
   /* verilator lint_on UNUSEDSIGNAL */
   reg [NL-1:0]     s_act, f_act, r_act, x_act, m_act, w_act;
-  reg [31:0]       r_instr, x_instr;
+  reg [31:0]       r_instr;
+  /* verilator lint_off UNUSEDSIGNAL */   // X uses register and funct fields; R decodes the rest
+  reg [31:0]       x_instr;
+  /* verilator lint_on UNUSEDSIGNAL */
 
   assign imem_addr_o = s_pc;   // F: the fetch address comes from the S registers
 
@@ -189,22 +192,19 @@ module mgpu_core #(
   wire [WarpW+4:0] rf_waddr;
   wire [NL*32-1:0] rf_wdata;
 
+  // Decode once, in R (v6): X gets the control bits from registers (d_*).
   wire        rd_b_imm;
   wire [1:0]  rd_a_sel;
   wire [31:0] rd_imm;
-  /* verilator lint_off UNUSEDSIGNAL */   // R uses only the operand-select outputs
   wire        rd_illegal, rd_rd_we, rd_load, rd_store, rd_unsigned, rd_branch;
   wire        rd_jal, rd_jalr, rd_exit, rd_bar, rd_ecall, rd_ebreak, rd_mul, rd_div, rd_fence;
-  /* verilator lint_on UNUSEDSIGNAL */
   wire        rd_use1, rd_use2, rd_use3, rd_csrfp;
-  /* verilator lint_off UNUSEDSIGNAL */
   wire        rd_amo;
   wire [3:0]  rd_alu_op;
   wire [1:0]  rd_res_sel, rd_size;
   wire [11:0] rd_csr;
   wire        rd_fpl, rd_fpd, rd_fps, rd_fprm;
   wire [6:0]  rd_fpctrl;
-  /* verilator lint_on UNUSEDSIGNAL */
 
   mgpu_decode #(.HasM(1), .HasBar(1), .HasF(HasF)) u_dec_r (
     .instr_i (r_instr), .illegal_o (rd_illegal), .alu_op_o (rd_alu_op), .a_sel_o (rd_a_sel),
@@ -247,33 +247,16 @@ module mgpu_core #(
   endgenerate
 
   // ---------------------------------------------------------------------------------------
-  // X: execute. Decode again from x_instr (cheaper than carrying every control bit).
+  // X: execute, with the control bits that R decoded.
   // ---------------------------------------------------------------------------------------
-  wire        d_illegal, d_rd_we, d_load, d_store, d_unsigned, d_branch;
-  wire        d_jal, d_jalr, d_exit, d_bar, d_ecall, d_ebreak, d_mul, d_div, d_fence;
-  wire        d_use3, d_fpl, d_fpd, d_fps, d_fprm, d_csrfp, d_amo;
-  wire [6:0]  d_fpctrl;
-  wire [3:0]  d_alu_op;
-  wire [1:0]  d_res_sel, d_size;
-  wire [31:0] d_imm;
-  wire [11:0] d_csr;
-  /* verilator lint_off UNUSEDSIGNAL */   // X does not use the operand-select outputs
-  wire        d_b_imm, d_use1, d_use2;
-  wire [1:0]  d_a_sel;
-  /* verilator lint_on UNUSEDSIGNAL */
-
-  mgpu_decode #(.HasM(1), .HasBar(1), .HasF(HasF)) u_dec_x (
-    .instr_i (x_instr), .illegal_o (d_illegal), .alu_op_o (d_alu_op), .a_sel_o (d_a_sel),
-    .b_imm_o (d_b_imm), .imm_o (d_imm), .res_sel_o (d_res_sel), .rd_we_o (d_rd_we),
-    .is_load_o (d_load), .is_store_o (d_store), .mem_size_o (d_size),
-    .mem_unsigned_o (d_unsigned), .is_branch_o (d_branch), .is_jal_o (d_jal),
-    .is_jalr_o (d_jalr), .is_exit_o (d_exit), .is_bar_o (d_bar), .is_ecall_o (d_ecall),
-    .is_ebreak_o (d_ebreak), .is_mul_o (d_mul), .is_div_o (d_div),
-    .is_fence_o (d_fence), .uses_rs1_o (d_use1), .uses_rs2_o (d_use2),
-    .uses_rs3_o (d_use3), .is_fpl_o (d_fpl), .is_fpd_o (d_fpd), .is_fps_o (d_fps),
-    .fp_ctrl_o (d_fpctrl), .fp_rm_o (d_fprm), .csr_fp_o (d_csrfp), .is_amo_o (d_amo),
-    .csr_o (d_csr)
-  );
+  reg         d_illegal, d_rd_we, d_load, d_store, d_unsigned, d_branch;
+  reg         d_jal, d_jalr, d_exit, d_bar, d_ecall, d_ebreak, d_mul, d_div, d_fence;
+  reg         d_use1, d_use2, d_use3, d_fpl, d_fpd, d_fps, d_fprm, d_csrfp, d_amo;
+  reg  [6:0]  d_fpctrl;
+  reg  [3:0]  d_alu_op;
+  reg  [1:0]  d_res_sel, d_size;
+  reg  [31:0] d_imm;
+  reg  [11:0] d_csr;
 
   wire [31:0] x_pc32 = {{(30-ImemAw){1'b0}}, x_pc, 2'b00};
   wire [31:0] pc_imm = x_pc32 + d_imm;   // one branch/jal target adder for the warp
@@ -737,17 +720,9 @@ module mgpu_core #(
   localparam integer KeyW = 4 + ImemAw;
 
   // Cycle 1, commit (W retire): write the lane PCs, depths and live bits.
-  wire                 c_ret   = w_retire;
-  wire                 c_valid = c_ret;
-  wire [WarpW-1:0]     c_w     = w_w;
-  wire [NL-1:0]        c_act   = w_act;
-  wire [NL*ImemAw-1:0] c_npcs  = w_npcs;
-  wire [1:0]           c_dd    = w_dd;
-  wire                 c_exit  = w_exit;
-
-  wire [NL*ImemAw-1:0] old_pc   = tpc_m[c_w];
-  wire [NL*4-1:0]      old_dep  = tdep_q[c_w*NL*4 +: NL*4];
-  wire [NL-1:0]        old_live = live_q[c_w*NL +: NL];
+  wire [NL*ImemAw-1:0] old_pc   = tpc_m[w_w];
+  wire [NL*4-1:0]      old_dep  = tdep_q[w_w*NL*4 +: NL*4];
+  wire [NL-1:0]        old_live = live_q[w_w*NL +: NL];
   reg  [NL*ImemAw-1:0] new_pc;
   reg  [NL*4-1:0]      new_dep;
   reg  [NL-1:0]        new_live;
@@ -755,13 +730,13 @@ module mgpu_core #(
   integer cl;
   always @(*) begin
     for (cl = 0; cl < NL; cl = cl + 1) begin
-      new_pc[cl*ImemAw +: ImemAw] = c_act[cl] ? c_npcs[cl*ImemAw +: ImemAw]
+      new_pc[cl*ImemAw +: ImemAw] = w_act[cl] ? w_npcs[cl*ImemAw +: ImemAw]
                                               : old_pc[cl*ImemAw +: ImemAw];
       dep = old_dep[cl*4 +: 4];
-      if (c_act[cl] && c_dd == 2'b01 && dep != 4'd15) dep = dep + 4'd1;
-      if (c_act[cl] && c_dd == 2'b11 && dep != 4'd0)  dep = dep - 4'd1;
+      if (w_act[cl] && w_dd == 2'b01 && dep != 4'd15) dep = dep + 4'd1;
+      if (w_act[cl] && w_dd == 2'b11 && dep != 4'd0)  dep = dep - 4'd1;
       new_dep[cl*4 +: 4] = dep;
-      new_live[cl] = old_live[cl] && !(c_exit && c_act[cl]);
+      new_live[cl] = old_live[cl] && !(w_exit && w_act[cl]);
     end
   end
 
@@ -881,6 +856,14 @@ module mgpu_core #(
       // R
       x_v <= r_v; x_bub <= r_bub; x_w <= r_w; x_pc <= r_pc; x_act <= r_act;
       x_instr <= r_instr;
+      d_illegal <= rd_illegal; d_rd_we <= rd_rd_we; d_load <= rd_load; d_store <= rd_store;
+      d_unsigned <= rd_unsigned; d_branch <= rd_branch; d_jal <= rd_jal; d_jalr <= rd_jalr;
+      d_exit <= rd_exit; d_bar <= rd_bar; d_ecall <= rd_ecall; d_ebreak <= rd_ebreak;
+      d_mul <= rd_mul; d_div <= rd_div; d_fence <= rd_fence; d_use1 <= rd_use1;
+      d_use2 <= rd_use2; d_use3 <= rd_use3; d_fpl <= rd_fpl; d_fpd <= rd_fpd; d_fps <= rd_fps;
+      d_fprm <= rd_fprm; d_csrfp <= rd_csrfp; d_amo <= rd_amo; d_fpctrl <= rd_fpctrl;
+      d_alu_op <= rd_alu_op; d_res_sel <= rd_res_sel; d_size <= rd_size; d_imm <= rd_imm;
+      d_csr <= rd_csr;
       x_haz   <= r_v && r_haz;
       x_opa <= r_opa; x_opb <= r_opb; x_opc <= rs3_data;
       // X
@@ -908,13 +891,13 @@ module mgpu_core #(
       wb_old_q <= wb_v_q && !llu_commit;
       ev_replay_q <= x_replay;
       // Commit (cycle 1): lane state of the committing warp.
-      sel_v_q <= c_valid;
-      if (c_valid) begin
-        tpc_m[c_w] <= new_pc;
-        tdep_q[c_w*NL*4 +: NL*4]          <= new_dep;
-        live_q[c_w*NL +: NL]              <= new_live;
-        sel_pend_q[c_w] <= 1'b1;
-        sel_w_q   <= c_w;
+      sel_v_q <= w_retire;
+      if (w_retire) begin
+        tpc_m[w_w]               <= new_pc;
+        tdep_q[w_w*NL*4 +: NL*4] <= new_dep;
+        live_q[w_w*NL +: NL]     <= new_live;
+        sel_pend_q[w_w]          <= 1'b1;
+        sel_w_q                  <= w_w;
       end
       // Select (cycle 2): next issue PC and mask.
       if (sel_v_q) begin

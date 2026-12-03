@@ -140,6 +140,7 @@ Protocol (all values little-endian):
 Host addresses: 0x0000_0000 IMEM, 0x8000_0000 SDRAM, 0xF000_0000 control and status registers (§8).
 The host writes `entry`, `argp`, `bdim`, `gdim`, then writes 1 to `launch`. It polls `status` until done or error.
 The dispatcher gives one block of up to 64 threads to each core and the next block when one finishes.
+v6 launch queue: the controller can also run a list of 16-byte commands from SDRAM (LAUNCH, SHOW, JUMP, END) without the host; registers QADDR 0x040, QCTRL 0x044, SHOWN 0x048 **[Δ D-56]**.
 
 ## 7. Graphics
 As in the original spec, with these additions:

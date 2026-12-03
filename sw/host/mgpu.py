@@ -12,6 +12,7 @@ Usage:
   python sw/host/mgpu.py id
   python sw/host/mgpu.py memtest [--words N]
   python sw/host/mgpu.py run <kernel> [--version V]
+  python sw/host/mgpu.py demo [--frames N] [--seconds S] [--clk-mhz F]
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ CTRL = 0xF000_0000
 REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0x010,
        "argp": 0x014, "bdim": 0x018, "gdim": 0x01C, "fault_cause": 0x020, "fault_pc": 0x024,
        "fault_slot": 0x028, "fault_bid": 0x02C, "vga_ctrl": 0x030, "fb": 0x034,
-       "frames": 0x038}
+       "frames": 0x038, "qaddr": 0x040, "qctrl": 0x044, "shown": 0x048}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
             "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays",
             "l1_hit", "l1_miss", "txn", "bank_conf", "stall_bar", "fpu_busy"]
@@ -115,23 +116,12 @@ class MGPU:
             if time.time() > end:
                 raise TimeoutError("kernel did not finish")
 
-    def run(self, launch, version: int, reconv: str = "minsp") -> dict:
-        """Load, run and check one mgpulib.Launch (all its launch steps).
-
-        reconv must match the bitstream (mgpu.sof: minsp, mgpu_ipdom.sof: ipdom). For ipdom the
-        host writes the reconvergence table at 0x0100_0000.
-        """
+    def run(self, launch, version: int) -> dict:
+        """Load, run and check one mgpulib.Launch (all its launch steps)."""
         import mgpulib as M
         img = M.load_elf(launch.elf)
         nwords = (img.text_bytes + 3) // 4
         self.write(0, img.imem[:nwords])
-        if reconv == "ipdom":
-            import ipdom
-            tab = [0] * nwords
-            for pc, rpc in ipdom.build(launch.elf, version).items():
-                if rpc is not None and pc // 4 < nwords:
-                    tab[pc // 4] = (1 << 11) | (rpc // 4)
-            self.write(0x0100_0000, tab)
         for addr, data in img.segments + launch.inputs:
             self.write_bytes(addr, data)
         total: dict[str, int] = {}
@@ -152,7 +142,8 @@ class MGPU:
         return res
 
 
-def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int) -> None:
+def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int,
+              extra: dict | None = None) -> None:
     out = ROOT / "results" / f"v{version}" / "board.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
@@ -164,63 +155,74 @@ def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int) -
     row = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "git": git,
            "version": f"v{version}", "seed": seed, "config": f"clk={clk_mhz}MHz",
            "kernel": kernel, "status": res["status"], **c,
-           "time_us": round(c["cycles"] / clk_mhz, 1), "source": "board"}
+           "time_us": round(c["cycles"] / clk_mhz, 1), **(extra or {}), "source": "board"}
+    fields = ["date", "git", "version", "seed", "config", "kernel", "status", *COUNTERS,
+              "time_us", "shown_fps", "source"]
     new = not out.exists()
     with open(out, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(row), lineterminator="\n")
+        w = csv.DictWriter(f, fieldnames=fields, restval="", lineterminator="\n")
         if new:
             w.writeheader()
         w.writerow(row)
 
 
 def demo(g: "MGPU", a) -> None:
-    """v5 3D demo: render --frames frames of the rotating torus (mgpulib.gfx3d) into two
-    framebuffers in turn and show each with the scan-out. Prints and logs the kernel time per
-    frame (cycle counters) and the wall-clock rate (includes the JTAG host link)."""
+    """3D demo from the launch queue (v6): --frames frames of one turn of the torus
+    (mgpulib.gfx3d), 4 launches and one SHOW each, three framebuffers in turn, then a JUMP
+    back to the first frame. The host only starts the queue, waits --seconds and stops it.
+    Prints frames shown per second (SHOWN register: framebuffers on the screen) and frames
+    rendered per second (kernel cycle counter)."""
+    import math
     import mgpulib as M
-    import numpy as np
     first = M.gfx3d(a.version, 0.0)
     img = M.load_elf(first.elf)
     g.write(0, img.imem[:(img.text_bytes + 3) // 4])
     for addr, data in img.segments + first.inputs:
         g.write_bytes(addr, data)
-    fb = [first.meta["fb"], first.meta["fb"] + 2 * M.GFX_W * M.GFX_H]
-    g.set_reg("vga_ctrl", 1)
-    cycles, t0, f0 = [], time.time(), g.reg("frames")
+    size = 2 * M.GFX_W * M.GFX_H
+    fb = [first.meta["fb"] + i * size for i in range(3)]   # fb[0] is the last heap item
+    argbase = (fb[2] + size + 255) & ~255
+    qbase = argbase + 256 * 4 * a.frames
+    cmds = []
     for n in range(a.frames):
-        launch = M.gfx3d(a.version, 0.05 * n)
-        total = 0
-        for args, bdim, gdim in launch.launches():
+        launch = M.gfx3d(a.version, 2 * math.pi * n / a.frames)
+        for s, (args, bdim, gdim) in enumerate(launch.launches()):
             args = bytearray(args)
-            args[4 * 8:4 * 9] = (fb[n & 1]).to_bytes(4, "little")    # gfx_args_t.fb
-            g.write_bytes(launch.argp, bytes(args))
-            st = g.launch(launch.entry, launch.argp, bdim, gdim)
-            if st & 0b100:
-                raise RuntimeError(f"frame {n}: fault {g.reg('fault_cause')}")
-            total += g.counters()["cycles"]
-        g.set_reg("fb", fb[n & 1])
-        cycles.append(total)
-    wall = time.time() - t0
-    shown = g.reg("frames") - f0
-    med = float(np.median(cycles))
-    print(f"demo: {a.frames} frames, kernel {med:.0f} cycles/frame median "
-          f"({a.clk_mhz * 1e6 / med:.1f} frames/s at {a.clk_mhz} MHz), wall {a.frames / wall:.2f} "
-          f"frames/s, {shown} VGA frames shown")
-    log_board(a.version, "gfx3d_demo", {"status": 2, "counters": {"cycles": int(med)}},
-              a.clk_mhz, a.seed)
+            args[4 * 8:4 * 9] = fb[n % 3].to_bytes(4, "little")    # gfx_args_t.fb
+            argp = argbase + 256 * (4 * n + s)
+            g.write_bytes(argp, bytes(args))
+            cmds.append(("launch", launch.entry, argp, bdim, gdim))
+        cmds.append(("show", fb[n % 3]))
+    cmds.append(("jump", qbase))
+    g.write(qbase, M.queue_commands(cmds))
+    g.set_reg("vga_ctrl", 1)
+    g.set_reg("qaddr", qbase)
+    g.set_reg("qctrl", 1)
+    t0 = time.time()
+    time.sleep(a.seconds)
+    shown, wall = g.reg("shown"), time.time() - t0
+    cycles = g.counters()["cycles"]
+    g.set_reg("qctrl", 0)
+    if g.reg("status") & 0b100:
+        raise RuntimeError(f"demo: fault {g.reg('fault_cause')} at pc {g.reg('fault_pc'):#x}")
+    per_frame = cycles / max(shown, 1)
+    print(f"demo: {shown} frames shown in {wall:.1f} s = {shown / wall:.1f} frames/s on the VGA "
+          f"port; kernels {per_frame:.0f} cycles/frame = {a.clk_mhz * 1e6 / per_frame:.1f} "
+          f"frames/s rendered at {a.clk_mhz} MHz")
+    log_board(a.version, "gfx3d_demo", {"status": 2, "counters": {"cycles": int(per_frame)}},
+              a.clk_mhz, a.seed, extra={"shown_fps": round(shown / wall, 2)})
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["id", "memtest", "run", "demo"])
-    ap.add_argument("--frames", type=int, default=60, help="demo: frames to render")
+    ap.add_argument("--frames", type=int, default=120, help="demo: frames per turn")
+    ap.add_argument("--seconds", type=float, default=10.0, help="demo: run time")
     ap.add_argument("kernel", nargs="?")
     ap.add_argument("--version", type=int, default=int(os.environ.get("MGPU_VERSION", "0")))
     ap.add_argument("--words", type=int, default=4096)
     ap.add_argument("--clk-mhz", type=float, default=50.0)
     ap.add_argument("--seed", type=int, default=random.randrange(1, 2**31))
-    ap.add_argument("--reconv", choices=["minsp", "ipdom"], default="minsp",
-                    help="v2+: scheme of the bitstream on the board")
     a = ap.parse_args()
     g = MGPU()
     if a.cmd == "id":
@@ -242,10 +244,8 @@ def main() -> None:
         import mgpulib as M
         table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS, **M.FPK}
         launch = table[a.kernel](a.version)
-        res = g.run(launch, a.version, a.reconv)
-        # Every IPDOM run carries the scheme in its name, so it never replaces a MinSP-PC row.
-        name = f"{a.kernel}[{a.reconv}]" if a.kernel in M.DIVERGENT or a.reconv != "minsp" \
-            else a.kernel
+        res = g.run(launch, a.version)
+        name = f"{a.kernel}[minsp]" if a.kernel in M.DIVERGENT else a.kernel
         log_board(a.version, name, res, a.clk_mhz, a.seed)
         print(res)
 

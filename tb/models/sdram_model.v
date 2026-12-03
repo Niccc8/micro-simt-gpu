@@ -5,6 +5,8 @@
 //              tRCD, tRP, tRC, tRAS, tWR, refresh interval, access to a closed bank,
 //              activate of an open bank, refresh with open banks, bus contention.
 // Ports:       Device pins with DQ split into dq_i (from the controller), dq_oe_i, dq_o.
+//              rst_ni: the controller's reset; the refresh checks pause until its next mode
+//              register set (a test that resets the controller re-runs its power-up).
 //              errors_o counts violations. load/dump use $readmemh/$writememh with plusargs
 //              +sdram_load=<file> (at time 0) and +sdram_dump=<file> (on dump_i rising edge,
 //              half-word range dump_lo_i .. dump_hi_i).
@@ -26,6 +28,7 @@ module sdram_model #(
   parameter integer BankHash = 1
 ) (
   input  wire        clk_i,
+  input  wire        rst_ni,
   input  wire        cke_i,
   input  wire        cs_ni,
   input  wire        ras_ni,
@@ -109,6 +112,7 @@ module sdram_model #(
   always @(posedge clk_i) begin
     cyc_n = cyc_n + 1;
 
+    if (!rst_ni) t_mrs = -1;
     // Continue a write burst.
     if (wr_left > 0) begin
       if (!cs_ni && cmd != NOP) fail("command during write burst");

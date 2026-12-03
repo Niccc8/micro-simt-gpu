@@ -31,7 +31,8 @@ module sdram_tb #(
   );
 
   sdram_model #(.BankHash(BankHash)) u_sdram (
-    .clk_i (clk_i), .cke_i (cke), .cs_ni (cs_n), .ras_ni (ras_n), .cas_ni (cas_n),
+    .clk_i (clk_i), .rst_ni (rst_ni), .cke_i (cke), .cs_ni (cs_n), .ras_ni (ras_n),
+    .cas_ni (cas_n),
     .we_ni (we_n), .ba_i (ba), .a_i (a), .dqm_i (dqm), .dq_i (dq_to_mem),
     .dq_oe_i (dq_oe), .dq_o (dq_from_mem), .dump_i (1'b0), .dump_lo_i (32'd0),
     .dump_hi_i (32'd0), .errors_o (errors_o)

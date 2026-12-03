@@ -5,7 +5,7 @@
 //              PLL, reset synchronizer, JTAG UART and the DQ tri-state buffer.
 // Ports:       clk_i/rst_ni: core clock and asynchronous active-low reset.
 //              rx_*/tx_*: host byte stream. sd_*: SDRAM pins with split DQ.
-//              status_o: {fault, done, busy}.
+//              status_o: {queue running, fault, done, busy}.
 // Latency:     See the submodules.
 // Assumptions: One clock domain (D-05). Host bus regions: 0x0000_0000 IMEM (write only),
 //              0x8 SDRAM, 0xF control registers. Other host addresses read 0 and ignore writes.
@@ -47,7 +47,7 @@ module mgpu_top #(
   output wire [3:0]  vga_b_o,
   output wire        vga_hs_o,
   output wire        vga_vs_o,
-  output wire [2:0]  status_o
+  output wire [3:0]  status_o
 );
   // ---------------------------------------------------------------------------------------
   // Host bus and region decode
@@ -95,6 +95,10 @@ module mgpu_top #(
   wire        ev_l1_hit, ev_l1_miss, ev_txn, ev_conf, ev_stall_bar, ev_fpu;
   wire        vga_en, vga_frame;     // v5 scan-out control
   wire [21:0] fb_line;
+  wire        q_req;          // v6 launch queue: arbiter client 3
+  wire [21:0] q_line;
+  wire [3:0]  c_gnt, c_rvalid;
+  wire [127:0] mem_rdata;
   wire [3:0]  ev_lanes;
 
   mgpu_ctrl #(.Version(Version), .NumWarps(NumWarps), .NumLanes(NumLanes), .ImemAw(ImemAw)) u_ctrl (
@@ -136,6 +140,11 @@ module mgpu_top #(
     .vga_en_o           (vga_en),
     .fb_line_o          (fb_line),
     .frame_i            (vga_frame),
+    .q_req_o            (q_req),
+    .q_line_o           (q_line),
+    .q_gnt_i            (c_gnt[3]),
+    .q_rvalid_i         (c_rvalid[3]),
+    .q_rdata_i          (mem_rdata[95:0]),
     .status_o           (status_o)
   );
 
@@ -162,7 +171,7 @@ module mgpu_top #(
   // ---------------------------------------------------------------------------------------
   wire         core_req, core_we, core_gnt, core_rvalid;
   wire [21:0]  core_line;
-  wire [127:0] core_wdata, mem_rdata;
+  wire [127:0] core_wdata;
   wire [15:0]  core_wmask;
 
   mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes),
@@ -212,11 +221,7 @@ module mgpu_top #(
   // ---------------------------------------------------------------------------------------
   wire         vga_req;
   wire [21:0]  vga_line;
-  // Client 3 is unused: rr_arb needs a power-of-two number of clients.
-  /* verilator lint_off UNUSEDSIGNAL */
-  wire [3:0]   c_gnt, c_rvalid;
-  /* verilator lint_on UNUSEDSIGNAL */
-  vga_scan u_vga (
+  vga_scan #(.ClkPerPix(ClkKhz / 25000)) u_vga (   // 25 MHz pixels
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .en_i       (vga_en),
@@ -235,7 +240,8 @@ module mgpu_top #(
   );
 
   // ---------------------------------------------------------------------------------------
-  // SDRAM path: client 0 = host, client 1 = core, client 2 = scan-out (v5), client 3 unused.
+  // SDRAM path: client 0 = host, client 1 = core, client 2 = scan-out (v5),
+  // client 3 = launch queue (v6).
   // ---------------------------------------------------------------------------------------
   reg          host_pend_q;   // host request granted, waiting for the response
   wire         host_req = to_sdram && !host_pend_q && !sd_ack_q;
@@ -250,9 +256,9 @@ module mgpu_top #(
   mem_arb #(.N(4)) u_arb (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .c_req_i    ({1'b0, vga_req, core_req, host_req}),
+    .c_req_i    ({q_req, vga_req, core_req, host_req}),
     .c_we_i     ({2'b00, core_we, bus_we}),
-    .c_line_i   ({22'd0, vga_line, core_line, host_word[23:2]}),
+    .c_line_i   ({q_line, vga_line, core_line, host_word[23:2]}),
     .c_wdata_i  ({256'd0, core_wdata, {4{bus_wdata}}}),
     .c_wmask_i  ({32'd0, core_wmask, host_wmask}),
     .c_gnt_o    (c_gnt),

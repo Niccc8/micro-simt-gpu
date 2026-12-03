@@ -36,6 +36,13 @@ def test_memsys(name):
     print(f"{name}: cycles={c['cycles']} {c}")
 
 
+def test_queue():
+    """v6 launch queue: the 36 launches of a bitonic sort run from SDRAM commands."""
+    if V < 6:
+        pytest.skip("the launch queue starts in v6")
+    coretest.run(M.bitonic(V, n=256), V, "queue_bitonic", queue=True)
+
+
 FP = list(M.FPK) if V >= 5 else []
 
 

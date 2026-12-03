@@ -13,7 +13,8 @@ from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
 CTRL = 0xF000_0000
 REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0x010,
        "argp": 0x014, "bdim": 0x018, "gdim": 0x01C, "fault_cause": 0x020, "fault_pc": 0x024,
-       "fault_slot": 0x028, "fault_bid": 0x02C}
+       "fault_slot": 0x028, "fault_bid": 0x02C, "vga_ctrl": 0x030, "fb": 0x034,
+       "frames": 0x038, "qaddr": 0x040, "qctrl": 0x044, "shown": 0x048}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
             "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays",
             "l1_hit", "l1_miss", "txn", "bank_conf", "stall_bar", "fpu_busy"]

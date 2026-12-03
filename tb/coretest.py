@@ -35,13 +35,13 @@ def read_dump(path: Path, count_hw: int) -> bytes:
 
 
 def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = None,
-        params: dict | None = None, launch_delay: int = 0) -> dict:
+        params: dict | None = None, launch_delay: int = 0, queue: bool = False) -> dict:
     """Run on the ISA simulator and the RTL and compare everything. Returns the RTL result."""
     ref_trace: list[str] = []
     ref_fault = None
     stats = None
     try:
-        ref_outs, stats = M.run_isa(launch, version, ref_trace)
+        ref_outs, stats = M.run_isa(launch, version, ref_trace, queue=queue)
         launch.check(ref_outs)
     except mgpu_isa.Fault as f:
         ref_fault = f
@@ -69,6 +69,7 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
                       "bdim": b, "gdim": g} for a, b, g in launch.launches()],
            }
     job["launch_delay"] = launch_delay   # idle cycles before each launch (refresh phase)
+    job["queue"] = queue                 # v6: run the steps from the launch queue
     json.dump(job, open(jobdir / "job.json", "w"))
     for p in ("trace.txt", "result.json", "dump.hex"):
         (jobdir / p).unlink(missing_ok=True)

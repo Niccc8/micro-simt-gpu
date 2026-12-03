@@ -592,9 +592,31 @@ FPK = {"sgemm_n": sgemm_n, "sgemm_t": sgemm_t, "fpmix": fpmix, "histo": histo,
        "histo_skew50": lambda v: histo(v, skew=0.5), "gfx3d": gfx3d}
 
 
+def queue_argp(argp: int, step: int) -> int:
+    """Argument block of launch step `step` when the steps run from the launch queue (v6):
+    each step keeps its own block (256 bytes) after the normal one."""
+    return argp + 0x1000 + 256 * step
+
+
+def queue_commands(cmds: list[tuple]) -> list[int]:
+    """Launch-queue commands (v6) as words: ("launch", entry, argp, bdim, gdim),
+    ("show", fb), ("jump", addr), ("end",). Each command is 4 words (one SDRAM line)."""
+    op = {"end": 0, "launch": 1, "show": 2, "jump": 3}
+    words = []
+    for c in cmds:
+        if c[0] == "launch":
+            _, entry, argp, bdim, gdim = c
+            assert bdim < 256 and gdim < 65536
+            words += [1 | bdim << 8 | gdim << 16, entry, argp, 0]
+        else:
+            words += [op[c[0]], c[1] if len(c) > 1 else 0, 0, 0]
+    return words
+
+
 # ---- ISA simulator runner --------------------------------------------------------------
-def run_isa(launch: Launch, version: int, trace: list | None = None):
-    """Run a Launch on the ISA simulator. Returns (outputs, stats summed over launches)."""
+def run_isa(launch: Launch, version: int, trace: list | None = None, queue: bool = False):
+    """Run a Launch on the ISA simulator. Returns (outputs, stats summed over launches).
+    queue: the steps use the argument blocks of the launch queue (queue_argp)."""
     cfg = mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw)
     m = mgpu_isa.Machine(cfg)
     img = load_elf(launch.elf, 1 << launch.imem_aw)
@@ -602,10 +624,11 @@ def run_isa(launch: Launch, version: int, trace: list | None = None):
     for addr, data in img.segments + launch.inputs:
         m.write_global(addr, data)
     total = mgpu_isa.Stats()
-    for args, bdim, gdim in launch.launches():
+    for i, (args, bdim, gdim) in enumerate(launch.launches()):
+        argp = queue_argp(launch.argp, i) if queue and args is not None else launch.argp
         if args is not None:
-            m.write_global(launch.argp, args)
-        st = m.launch(launch.entry, launch.argp, bdim, gdim, trace)
+            m.write_global(argp, args)
+        st = m.launch(launch.entry, argp, bdim, gdim, trace)
         total.issued += st.issued
         total.lanes += st.lanes
         total.blocks += st.blocks

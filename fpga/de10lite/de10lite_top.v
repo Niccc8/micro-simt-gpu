@@ -9,7 +9,7 @@
 //              DramPhasePs so that the SDRAM samples commands in the middle of their valid window.
 //              KEY[0] is the reset button (active low). LEDR[2:0] = {fault, done, busy}.
 module de10lite_top #(
-  parameter integer ClkMul      = 1,
+  parameter integer ClkMul      = 2,     // v6: 100 MHz
   parameter integer ClkDiv      = 1,
   parameter         DramPhasePs = "-3000"
 ) (
@@ -104,7 +104,7 @@ module de10lite_top #(
   wire [15:0] dq_out;
   wire        dq_oe;
   wire [1:0]  dqm;
-  wire [2:0]  status;
+  wire [3:0]  status;
 
   mgpu_top #(.ClkKhz(ClkKhz), .InitCycles(ClkKhz / 5)) u_mgpu (  // 200 us wait
     .clk_i      (clk),
@@ -140,6 +140,6 @@ module de10lite_top #(
   // Heartbeat on LEDR[9] shows that the core clock runs.
   reg [24:0] beat_q;
   always @(posedge clk) beat_q <= beat_q + 25'd1;
-  assign LEDR = {beat_q[24], 6'd0, status};
+  assign LEDR = {beat_q[24], 5'd0, status};
 endmodule
 `default_nettype wire
