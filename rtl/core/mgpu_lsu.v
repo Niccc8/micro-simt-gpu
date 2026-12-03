@@ -166,9 +166,12 @@ module mgpu_lsu #(
   reg          first_q;
   reg [NL-1:0] shmask_q;
   reg          amo_wb_q;      // AMO write-back cycle: no pass (a read would see old data)
-  wire [NL-1:0] shp  = (state_q == S_RUN && !(shv_q && fin_arr) && !amo_wb_q) ? (pend_q & shm_q)
-                                                                               : {NL{1'b0}};
-  wire          sh_fire = shp != {NL{1'b0}};
+  // The bank leaders come from the pending shared lanes (registers); the gate (a fill meets
+  // pass data, an AMO write back) only enables the pass (v6 timing). Every use of served,
+  // b_en and b_we is qualified by sh_fire.
+  wire [NL-1:0] shp     = (state_q == S_RUN) ? (pend_q & shm_q) : {NL{1'b0}};
+  wire          sh_gate = !(shv_q && fin_arr) && !amo_wb_q;
+  wire          sh_fire = sh_gate && shp != {NL{1'b0}};
 
   reg [NL-1:0] served;
   reg [11:0]   lw;            // word of the lane's bank leader
