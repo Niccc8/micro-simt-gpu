@@ -407,27 +407,10 @@ module mgpu_core #(
   end
   endgenerate
 
-  reg [LaneW-1:0] first_act, first_mf;
-  reg             any_mf;
-  integer j;
-  always @(*) begin
-    first_act = {LaneW{1'b0}};
-    first_mf  = {LaneW{1'b0}};
-    any_mf    = 1'b0;
-    for (j = NL - 1; j >= 0; j = j - 1) begin
-      if (x_act[j]) first_act = j[LaneW-1:0];
-      if (x_act[j] && (lane_mis[j] || lane_acc[j])) begin
-        first_mf = j[LaneW-1:0];
-        any_mf   = 1'b1;
-      end
-    end
-  end
-
-  wire       is_mem   = d_load || d_store || d_amo;
-  wire       d_ld     = d_load || d_amo;       // holds an LSU slot and writes rd later
-  wire       mf_mis   = lane_mis[first_mf];
-  wire [4:0] mf_cause = d_load ? (mf_mis ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_ACCESS)
-                               : (mf_mis ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_ACCESS);
+  wire [NL-1:0] lane_mf = x_act & (lane_mis | lane_acc);   // memory fault per lane
+  wire          any_mf  = lane_mf != {NL{1'b0}};
+  wire          is_mem  = d_load || d_store || d_amo;
+  wire          d_ld    = d_load || d_amo;       // holds an LSU slot and writes rd later
 
   // Next PC of each lane. Fetch faults are checked per lane; the lowest lane is reported.
   wire [NL*ImemAw-1:0] lane_npc;
@@ -443,19 +426,8 @@ module mgpu_core #(
   end
   endgenerate
 
-  reg [LaneW-1:0] first_ff;
-  reg             any_ff;
-  integer m;
-  always @(*) begin
-    first_ff = {LaneW{1'b0}};
-    any_ff   = 1'b0;
-    for (m = NL - 1; m >= 0; m = m - 1) begin
-      if (lane_fmis[m] || lane_facc[m]) begin
-        first_ff = m[LaneW-1:0];
-        any_ff   = 1'b1;
-      end
-    end
-  end
+  wire [NL-1:0] lane_ff = lane_fmis | lane_facc;   // fetch fault of the next PC per lane
+  wire          any_ff  = lane_ff != {NL{1'b0}};
 
   // Call depth from the return-address-stack hints: x1 and x5 are link registers.
   wire       rd_link  = x_instr[11:7] == 5'd1 || x_instr[11:7] == 5'd5;
@@ -464,24 +436,8 @@ module mgpu_core #(
                   d_jalr ? ((rd_link && rs1_link) ? ((x_instr[11:7] == x_instr[19:15]) ? 2'b01 : 2'b00) :
                             rd_link ? 2'b01 : rs1_link ? 2'b11 : 2'b00) : 2'b00;
 
-  reg       exe_fault;
-  reg [4:0] exe_cause;
-  always @(*) begin
-    exe_fault = 1'b1;
-    exe_cause = CAUSE_ILLEGAL;
-    if (d_illegal || any_badrm)   exe_cause = CAUSE_ILLEGAL;
-    else if (d_ecall)             exe_cause = CAUSE_ECALL;
-    else if (d_ebreak)            exe_cause = CAUSE_BREAKPOINT;
-    else if (is_mem && any_mf)    exe_cause = mf_cause;
-    else if (!d_exit && any_ff)   exe_cause = lane_fmis[first_ff] ? CAUSE_FETCH_MISALIGNED
-                                                                   : CAUSE_FETCH_ACCESS;
-    else                          exe_fault = 1'b0;
-  end
-  wire [LaneW-1:0] fault_lane = (d_illegal || d_ecall || d_ebreak) ? first_act :
-                                any_badrm ? first_rm :
-                                (is_mem && any_mf) ? first_mf :
-                                any_ff ? first_ff : first_act;
-
+  // Faults (v6): X registers the per-lane flags; M finds the cause and the reporting lane
+  // (section "M fault"). The long-instruction starts use short forms of the check.
   // Scoreboard (v4): one pending bit per warp and register for a load or divide result. D
   // takes a copy of the warp's bits (in the cycle of the register read, so a write in that
   // cycle still counts as pending); R checks the registers that the instruction uses.
@@ -494,7 +450,11 @@ module mgpu_core #(
                       (rd_rd_we && r_sb[r_instr[11:7]]);
 
   wire x_ok      = x_v && !halt_q && !x_haz;       // the operands are current
-  wire x_go      = x_ok && !exe_fault;             // the instruction proceeds
+  // Any fault, for formal (the short forms below must equal it) and the probe counters.
+  /* verilator lint_off UNUSEDSIGNAL */
+  wire x_go      = x_ok && !(d_illegal || any_badrm || d_ecall || d_ebreak ||
+                             (is_mem && any_mf) || (!d_exit && any_ff));
+  /* verilator lint_on UNUSEDSIGNAL */
   wire x_mem     = is_mem || d_fence;              // it goes to the LSU
   // Long instructions start from short fault checks (v6 timing). FP and divide instructions
   // can only be illegal (also a bad rounding mode) or end IMEM (pc + 4): registered terms.
@@ -520,8 +480,8 @@ module mgpu_core #(
   wire div_start = x_sgo && d_dv && !div_busy_q;
   wire fpu_go    = x_sgo && d_fpl && fpu_rdy;
   wire fp_issue  = fpu_go || (div_start && d_fpd);  // FP instructions in flight per warp
-  wire x_replay  = (x_v && !halt_q && x_haz) || (x_go && x_mem && !sk_free) ||
-                   (x_go && d_dv && div_busy_q) || (x_go && d_fpl && !fpu_rdy);
+  wire x_replay  = (x_v && !halt_q && x_haz) || (x_ok && x_mem && !sk_free) ||
+                   (x_ok && d_dv && div_busy_q) || (x_ok && d_fpl && !fpu_rdy);
   // A load, divide or FP long instruction that starts (or parks) sets the pending bit of its
   // rd, in M (m_sb).
   wire x_sb_set  = d_rd_we && x_instr[11:7] != 5'd0 &&
@@ -541,9 +501,32 @@ module mgpu_core #(
   reg [NL*8-1:0]      m_csrv, w_csrv;
   reg [31:0]          m_hzm, w_hzm;   // registers the instruction uses (scoreboard wait)
   reg                 m_sb;           // set the scoreboard bit of m_rd (x_sb_set)
-  reg                 m_flt;          // a fault: captured in M (the first one wins)
+  reg                 w_flt;          // the W instruction faulted: it does not retire
+
+  // M fault: from the X flags, the cause and the lowest reporting lane. The first fault wins
+  // (halt_q); a faulting instruction goes on to W but does not retire.
+  reg                 m_fv;           // the X checks are valid (x_ok)
+  reg                 m_ill, m_brm, m_ecall, m_ebreak, m_mem, m_load;
+  reg [NL-1:0]        m_lmf, m_lmis, m_lff, m_lfmis;
+  reg [LaneW-1:0]     m_frm;
+  wire [LaneW-1:0]    m_fact = lowest(m_act), m_fmf = lowest(m_lmf), m_fff = lowest(m_lff);
+  wire                m_anymf = m_mem && m_lmf != {NL{1'b0}};
+  wire                m_anyff = !m_exit && m_lff != {NL{1'b0}};
+  reg                 m_fault;
   reg [4:0]           m_cause;
-  reg [LaneW-1:0]     m_flane;
+  always @(*) begin
+    m_fault = 1'b1;
+    m_cause = CAUSE_ILLEGAL;
+    if (m_ill || m_brm)  m_cause = CAUSE_ILLEGAL;
+    else if (m_ecall)    m_cause = CAUSE_ECALL;
+    else if (m_ebreak)   m_cause = CAUSE_BREAKPOINT;
+    else if (m_anymf)    m_cause = m_load ? (m_lmis[m_fmf] ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_ACCESS)
+                                          : (m_lmis[m_fmf] ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_ACCESS);
+    else if (m_anyff)    m_cause = m_lfmis[m_fff] ? CAUSE_FETCH_MISALIGNED : CAUSE_FETCH_ACCESS;
+    else                 m_fault = 1'b0;
+  end
+  wire [LaneW-1:0]    m_flane = (m_ill || m_ecall || m_ebreak) ? m_fact : m_brm ? m_frm :
+                                m_anymf ? m_fmf : m_anyff ? m_fff : m_fact;
   // Bit 0: an FP CSR access waits for the warp's FP instructions (see sb_wait).
   wire [31:0]         x_hzm = ((({31'd0, d_use1} << x_instr[19:15]) |
                                 ({31'd0, d_use2} << x_instr[24:20]) |
@@ -565,7 +548,7 @@ module mgpu_core #(
   reg [NL*5-1:0]   wb_fl_q;
 
   assign llu_need_slot = wb_v_q;
-  wire w_retire   = w_v && !w_rep;                         // every instruction commits in W
+  wire w_retire   = w_v && !w_rep && !w_flt;               // every instruction commits in W
   wire w_rf       = w_retire && w_we && w_rd != 5'd0 && !w_long;
   wire llu_commit = wb_v_q && !w_rf;
 
@@ -753,14 +736,15 @@ module mgpu_core #(
     end
   end
 
-  // Cycle 2, select: from the registered lane state, choose the warp's next issue PC and
-  // mask. The split keeps the min-key tree off the writeback path (v2 critical path). A warp
-  // is not ready while its selection is pending (sel_pend_q).
-  reg              sel_v_q;
-  reg [WarpW-1:0]  sel_w_q;
-  wire [NL*ImemAw-1:0] cur_pc   = tpc_m[sel_w_q];
-  wire [NL*4-1:0]      cur_dep  = tdep_q[sel_w_q*NL*4 +: NL*4];
-  wire [NL-1:0]        cur_live = live_q[sel_w_q*NL +: NL];
+  // Cycle 2, select: from the lane state that the commit registered (v6: a copy for this
+  // stage, no warp multiplexer), choose the warp's next issue PC and mask. The split keeps
+  // the min-key tree off the writeback path (v2 critical path). A warp is not ready while
+  // its selection is pending (sel_pend_q).
+  reg                  sel_v_q;
+  reg [WarpW-1:0]      sel_w_q;
+  reg [NL*ImemAw-1:0]  cur_pc;
+  reg [NL*4-1:0]       cur_dep;
+  reg [NL-1:0]         cur_live;
 
   reg [NL*KeyW-1:0] keys;
   integer kl;
@@ -800,7 +784,7 @@ module mgpu_core #(
       live_q <= {NumWarps*NL{1'b0}}; infl_q <= {NumWarps{1'b0}}; wait_q <= {NumWarps{1'b0}};
       waitd_q <= {NumWarps{1'b0}}; waitf_q <= {NumWarps{1'b0}}; fpc_q <= {NumWarps*FcW{1'b0}};
       llu_bub_sent_q <= 1'b0; wb_old_q <= 1'b0; ev_replay_q <= 1'b0; wb_v_q <= 1'b0;
-      sk_v_q <= 1'b0; m_flt <= 1'b0; m_sb <= 1'b0; bar_q <= {NumWarps{1'b0}}; div_busy_q <= 1'b0; div_rdy_q <= 1'b0;
+      sk_v_q <= 1'b0; m_sb <= 1'b0; bar_q <= {NumWarps{1'b0}}; div_busy_q <= 1'b0; div_rdy_q <= 1'b0;
       sb_q <= {NumWarps*32{1'b0}}; sbw_q <= {NumWarps{1'b0}};
       dv_n_q <= {(LaneW+1){1'b0}}; dv_run_q <= 1'b0;
       x_haz <= 1'b0;
@@ -834,7 +818,7 @@ module mgpu_core #(
         run_q  <= 1'b1;
         halt_q <= 1'b0;
       end else if (run_q && lsu_idle && fpu_idle && !sk_v_q && !div_busy_q && !wb_v_q &&
-                   pipe_empty && !sel_v_q && !m_flt &&
+                   pipe_empty && !sel_v_q &&
                    (halt_q || live_q == {NumWarps*NL{1'b0}})) begin
         run_q  <= 1'b0;
         infl_q <= {NumWarps{1'b0}};
@@ -882,14 +866,18 @@ module mgpu_core #(
       x_haz   <= r_v && r_haz;
       x_opa <= r_opa; x_opb <= r_opb; x_opc <= rs3_data;
       // X
-      m_v <= x_go || x_replay; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
+      m_v <= x_v && !halt_q; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
       m_res <= lane_res; m_npcs <= lane_npc; m_dd <= dd; m_rd <= x_instr[11:7];
       m_we <= d_rd_we; m_exit <= d_exit; m_mul <= d_mul; m_long <= d_ld || d_dv || d_fpl;
       m_rep <= x_replay; m_bar <= d_bar; m_haz <= x_haz; m_dv <= d_dv; m_hzm <= x_hzm;
       m_fq <= d_fpl; m_fps <= d_fps; m_fpnv <= lane_fpnv; m_csrw <= d_csrfp; m_csrv <= lane_csrw;
-      m_sb <= x_sb_set; m_flt <= x_ok && exe_fault; m_cause <= exe_cause; m_flane <= fault_lane;
+      m_sb <= x_sb_set;
+      m_fv <= x_ok; m_ill <= d_illegal; m_brm <= any_badrm; m_ecall <= d_ecall;
+      m_ebreak <= d_ebreak; m_mem <= is_mem; m_load <= d_load; m_frm <= first_rm;
+      m_lmf <= lane_mf; m_lmis <= lane_mis; m_lff <= lane_ff; m_lfmis <= lane_fmis;
       // M
-      if (m_flt && !halt_q) begin
+      w_flt <= m_fv && m_fault;
+      if (m_fv && m_fault && !halt_q) begin
         halt_q    <= 1'b1;
         f_cause_q <= m_cause;
         f_pc_q    <= {{(30-ImemAw){1'b0}}, m_pc, 2'b00};
@@ -914,6 +902,7 @@ module mgpu_core #(
         live_q[w_w*NL +: NL]     <= new_live;
         sel_pend_q[w_w]          <= 1'b1;
         sel_w_q                  <= w_w;
+        cur_pc <= new_pc; cur_dep <= new_dep; cur_live <= new_live;
       end
       // Select (cycle 2): next issue PC and mask.
       if (sel_v_q) begin
@@ -1019,6 +1008,14 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // Counter events
   // ---------------------------------------------------------------------------------------
+  function [LaneW-1:0] lowest(input [NL-1:0] v);
+    integer i;
+    begin
+      lowest = {LaneW{1'b0}};
+      for (i = NL - 1; i >= 0; i = i - 1) if (v[i]) lowest = i[LaneW-1:0];
+    end
+  endfunction
+
   function [3:0] popcount(input [NL-1:0] v);
     integer i;
     begin

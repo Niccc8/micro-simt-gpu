@@ -114,7 +114,6 @@ module mgpu_lsu #(
 
   // Per-lane fields of the front-end instruction.
   wire [NL*22-1:0] line;
-  wire [NL*3-1:0]  bank;
   wire [NL*12-1:0] word;      // shared word address
   wire [NL*4-1:0]  bm;        // byte mask inside the word
   wire [NL*32-1:0] rep;       // store data, repeated to every byte position
@@ -127,7 +126,6 @@ module mgpu_lsu #(
     wire [3:0]  m = (size_q == 2'd0) ? (4'b0001 << a[1:0]) :
                     (size_q == 2'd1) ? (a[1] ? 4'b1100 : 4'b0011) : 4'b1111;
     assign line[gl*22 +: 22]  = a[25:4];
-    assign bank[gl*3 +: 3]    = a[4:2];
     assign word[gl*12 +: 12]  = a[13:2];
     assign bm[gl*4 +: 4]      = m;
     assign rep[gl*32 +: 32]   = (size_q == 2'd0) ? {4{d[7:0]}} :
@@ -173,20 +171,38 @@ module mgpu_lsu #(
   wire          sh_gate = !(shv_q && fin_arr) && !amo_wb_q;
   wire          sh_fire = sh_gate && shp != {NL{1'b0}};
 
+  // Lane pairs of the front-end instruction, registered at lat_i (v6 timing: a pass only
+  // combines them with the pending lanes). [i*NL + j], j < i: lanes i and j use the same
+  // bank, the same word. boh_q[l*8 + b]: lane l uses bank b.
+  /* verilator lint_off UNUSEDSIGNAL */   // pairs with j >= i are not used
+  reg [NL*NL-1:0] sbk_q, swd_q;
+  /* verilator lint_on UNUSEDSIGNAL */
+  reg [NL*8-1:0]  boh_q;
+  integer pi, pj;
+  always @(posedge clk_i)
+    if (lat_i)
+      for (pi = 0; pi < NL; pi = pi + 1) begin
+        for (pj = 0; pj < NL; pj = pj + 1) begin
+          sbk_q[pi*NL + pj] <= addr_i[pi*26 + 2 +: 3] == addr_i[pj*26 + 2 +: 3];
+          swd_q[pi*NL + pj] <= addr_i[pi*26 + 2 +: 12] == addr_i[pj*26 + 2 +: 12];
+        end
+        for (pj = 0; pj < 8; pj = pj + 1) boh_q[pi*8 + pj] <= addr_i[pi*26 + 2 +: 3] == pj[2:0];
+      end
+
   reg [NL-1:0] served;
-  reg [11:0]   lw;            // word of the lane's bank leader
   reg          lead;          // the lane is the leader of its bank
+  reg          same;          // the lane reads its bank leader's word
   integer i, j;
   always @(*) begin
     for (i = 0; i < NL; i = i + 1) begin
-      lw   = word[i*12 +: 12];
       lead = 1'b1;
+      same = 1'b1;
       for (j = i - 1; j >= 0; j = j - 1)
-        if (shp[j] && bank[j*3 +: 3] == bank[i*3 +: 3]) begin
-          lw   = word[j*12 +: 12];    // the last assignment is the lowest lane
+        if (shp[j] && sbk_q[i*NL + j]) begin   // the last assignment is the lowest lane
           lead = 1'b0;
+          same = swd_q[i*NL + j];
         end
-      served[i] = shp[i] && ((store_q || amo_q) ? lead : lw == word[i*12 +: 12]);
+      served[i] = shp[i] && ((store_q || amo_q) ? lead : same);
     end
   end
 
@@ -203,7 +219,7 @@ module mgpu_lsu #(
     b_en    = 8'd0;
     for (b = 0; b < 8; b = b + 1)
       for (l = 0; l < NL; l = l + 1)
-        if (served[l] && bank[l*3 +: 3] == b[2:0]) begin
+        if (served[l] && boh_q[l*8 + b]) begin
           b_addr[b*ShAw +: ShAw] = b_addr[b*ShAw +: ShAw] | word[l*12 + 3 +: ShAw];
           b_wdata[b*32 +: 32]    = b_wdata[b*32 +: 32] | rep[l*32 +: 32];
           b_en[b]                = 1'b1;
