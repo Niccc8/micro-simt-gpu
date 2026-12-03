@@ -8,7 +8,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 - Audit of the original specification: [docs/AUDIT.md](docs/AUDIT.md)
 - Design decisions with sources: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Hardware description: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md), [docs/v4.md](docs/v4.md)
+- Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md), [docs/v4.md](docs/v4.md), [docs/v5.md](docs/v5.md)
 - Measured numbers across versions: [RESULTS.md](RESULTS.md)
 
 ## Status
@@ -20,7 +20,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v2 | Divergence: MinSP-PC and IPDOM stack | tagged `v2` (docs/v2.md) |
 | v3 | Coalescer, L1, shared memory, barrier, interleaved stacks | tagged `v3` (docs/v3.md) |
 | v4 | Scoreboard, load instructions in flight, greedy-then-oldest (option) | tagged `v4` (docs/v4.md) |
-| v5 | FP32 (Zfinx), shared-memory atomics, graphics | planned |
+| v5 | FP32 (Zfinx, bit-exact against TestFloat), shared-memory atomics, VGA scan-out and a 3D demo | tagged `v5` (docs/v5.md) |
 | v6 | Scale and close timing | planned |
 
 ## Where the cycles go (v4, sim)
@@ -78,7 +78,9 @@ For riscv-arch-test, also install Sail 0.16, Ruby 3.3 and the ACT 4 framework (s
 ## Run the checks
 
 ```
+make fpref     # v5: build the ISA simulator's SoftFloat library (needs SoftFloat 3e in ~/tools)
 make lint      # Verilator -Wall, zero warnings
+make fp        # v5: FP units against TestFloat 3e (about 394 million vectors)
 make isa       # ISA simulator against NumPy
 make units     # cocotb unit tests
 make core      # whole-core trace comparison against the ISA simulator
@@ -108,6 +110,15 @@ MGPU_KERNEL(const args_t *p)
 Each thread starts in `sw/crt0.S`, which calls `mgpu_kernel` with the argument pointer.
 `tid()`, `bid()`, `bdim()` and `gdim()` give the thread index, block index, block size and grid size.
 From v3, `__shared__` puts a variable in shared memory, and `barrier()` waits for all warps of the block.
+From v5, `float` uses the FP instructions (Zfinx: FP values live in the integer registers), and `__atomic_fetch_add` and the other word atomics work on `__shared__` variables (an atomic on any other address faults).
+
+## 3D demo (v5)
+
+The board renders a rotating torus (1,008 triangles) at 34.7 frames/s of GPU time and shows it on the VGA port:
+```
+python sw/host/mgpu.py demo --version 5 --frames 60
+```
+The host starts each launch over the JTAG UART, so the wall-clock frame rate is much lower (docs/v5.md section 10.3).
 
 ## Licence
 

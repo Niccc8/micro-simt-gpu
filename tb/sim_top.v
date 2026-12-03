@@ -12,7 +12,9 @@ module sim_top #(
   parameter integer ImemAw     = 11,
   parameter integer Reconv     = 0,
   parameter integer LsuSlots   = 4,
-  parameter integer Sched      = 0
+  parameter integer Sched      = 0,
+  parameter integer FpuDepth   = 64,
+  parameter integer FpuOut     = 16
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -23,6 +25,11 @@ module sim_top #(
   output wire [7:0]  tx_data_o,
   input  wire        tx_ready_i,
   output wire [2:0]  status_o,
+  output wire [3:0]  vga_r_o,
+  output wire [3:0]  vga_g_o,
+  output wire [3:0]  vga_b_o,
+  output wire        vga_hs_o,
+  output wire        vga_vs_o,
   input  wire        dump_i,
   input  wire [31:0] dump_lo_i,
   input  wire [31:0] dump_hi_i,
@@ -34,7 +41,8 @@ module sim_top #(
   wire [15:0] dq_to_mem, dq_from_mem;
 
   mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles),
-             .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched)) u_dut (
+             .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched),
+             .FpuDepth(FpuDepth), .FpuOut(FpuOut)) u_dut (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .rx_valid_i (rx_valid_i),
@@ -54,6 +62,11 @@ module sim_top #(
     .sd_dq_o    (dq_to_mem),
     .sd_dq_oe_o (dq_oe),
     .sd_dq_i    (dq_from_mem),
+    .vga_r_o    (vga_r_o),
+    .vga_g_o    (vga_g_o),
+    .vga_b_o    (vga_b_o),
+    .vga_hs_o   (vga_hs_o),
+    .vga_vs_o   (vga_vs_o),
     .status_o   (status_o)
   );
 

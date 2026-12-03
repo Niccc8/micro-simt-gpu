@@ -1,6 +1,6 @@
 `default_nettype none
 // core_fv - Formal harness for mgpu_core (small: 2 warps x 2 lanes, 16-word IMEM, 4-line L1, 2 LSU slots,
-// 2-word shared banks).
+// 2-word shared banks; v5: FP on, one FMA unit, FPU queues of 4).
 // The solver chooses every instruction word, every grant and every memory response, within
 // the memory protocol: in-order responses, one per granted request, never more than 4 in
 // flight, never a response without a request.
@@ -28,10 +28,10 @@ module core_fv #(
   wire [7:0]  fault_slot;
   wire [3:0]  ev_lanes;
   wire        ev_issue, ev_mem, ev_sm, ev_sd, ev_sw, ev_idle, ev_rep;
-  wire        ev_sb, ev_hit, ev_miss, ev_txn, ev_conf;
+  wire        ev_sb, ev_hit, ev_miss, ev_txn, ev_conf, ev_fpu;
 
   mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv), .L1Lines(4),
-              .ShWords(2), .LsuSlots(2)) u_dut (
+              .ShWords(2), .LsuSlots(2), .HasF(1), .FpuDepth(4), .FpuOut(4)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
     .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
     .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
@@ -43,7 +43,8 @@ module core_fv #(
     .ev_issue_o (ev_issue), .ev_lanes_o (ev_lanes), .ev_mem_o (ev_mem),
     .ev_stall_mem_o (ev_sm), .ev_stall_dep_o (ev_sd), .ev_stall_wb_o (ev_sw),
     .ev_idle_o (ev_idle), .ev_replay_o (ev_rep), .ev_stall_bar_o (ev_sb),
-    .ev_l1_hit_o (ev_hit), .ev_l1_miss_o (ev_miss), .ev_txn_o (ev_txn), .ev_conf_o (ev_conf)
+    .ev_l1_hit_o (ev_hit), .ev_l1_miss_o (ev_miss), .ev_txn_o (ev_txn), .ev_conf_o (ev_conf),
+    .ev_fpu_o (ev_fpu)
   );
 
   reg init = 1'b1;

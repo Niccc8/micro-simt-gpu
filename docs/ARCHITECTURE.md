@@ -80,7 +80,8 @@ The IPDOM reconvergence PCs come from a table that `tools/ipdom.py` computes fro
 
 - A load, store or fence goes to the LSU (section 4). If the LSU front end cannot take it, it waits in a one-entry skid buffer (D-37).
 - A divide uses 8 lane dividers in parallel (34 cycles).
-- A divide that finds the dividers busy, or a memory instruction that finds the skid buffer full, is replayed: the warp keeps its PC and tries again later.
+- v5: an FP instruction with rounding (fadd, fsub, fmul, the fmadd family, fcvt) goes to the FPU (section 3.7). fdiv.s and fsqrt.s use the divider slot: the lane dividers hold the operands, and one shared FP divide unit runs the active lanes one after another (D-48).
+- A divide that finds the dividers busy, a memory instruction that finds the skid buffer full, or an FP instruction that finds the FPU queue full is replayed: the warp keeps its PC and tries again later.
 
 A finished load or divide result moves to the writeback buffer. The buffer writes the register file in the first cycle when W does not write it.
 If the buffer waits one cycle, S inserts a bubble, which gives it a W slot 6 cycles later (D-39). So the register file needs only one write port.
@@ -93,7 +94,7 @@ When every warp with live threads has its barrier bit set, all bits clear in the
 ### 3.4 Register file
 
 Each lane has 256 registers of 32 bits: 32 registers for each of 8 warps.
-Two copies of this RAM give two read ports. Each copy is one M9K block.
+Two copies of this RAM give two read ports. Each copy is one M9K block. v5 adds a third copy for rs3 of the R4 FP instructions (D-46).
 The RAMs start at zero, and the core never writes x0, so x0 always reads zero.
 
 ### 3.5 Lane datapath
@@ -103,12 +104,20 @@ Each lane has:
 - a 33 × 33 signed multiplier on embedded multipliers (`mul`, `mulh`, `mulhsu`, `mulhu`);
 - a radix-2 divider in the LLU (`div`, `divu`, `rem`, `remu`);
 - an address adder (`rs1 + imm`) for loads, stores and `jalr` targets;
-- the address map check and the translation to an SDRAM or shared-memory address.
+- the address map check and the translation to an SDRAM or shared-memory address;
+- v5: the FP operations without rounding (fsgnj, fmin/fmax, compares, fclass), combinational in X.
 
 ### 3.6 Faults
 
 The first fault stops the kernel. The core reports the cause, the PC and the thread slot.
-The priority is: illegal instruction, `ecall`/`ebreak`, memory faults (lowest lane first), fetch faults.
+The priority is: illegal instruction (v5: also an invalid `frm` with dynamic rounding, lowest such lane), `ecall`/`ebreak`, memory faults (lowest lane first; an AMO outside shared memory is a store access fault), fetch faults.
+
+### 3.7 FPU (v5)
+
+- X writes a whole warp FP instruction (3 operands × 8 lanes, the 8 resolved rounding modes and the control fields) into a 64-entry input queue in M9K (D-47).
+- 4 FMA units (`mgpu_fma`, 6 stages) read the queue half a warp per cycle: lanes 0–3, then 4–7. They do the fused multiply-add family, fadd, fsub, fmul and the 4 converts.
+- The results go to a 16-entry output queue in M9K and then, in order, to the writeback buffer. The writeback buffer takes a divider result first, then an LSU load, then an FPU result.
+- `fflags` and `frm` are per thread (flip-flops). A result ORs its flags into `fflags` at writeback; simple FP operations do so in W. A CSR instruction on fflags, frm or fcsr waits until its warp has no FP instruction in flight (a counter per warp).
 After a fault, the scheduler stops. The core waits until the pipeline, the LLU and the stores are done, then reports the fault.
 
 ## 4. Load-store unit (v3, v4)
@@ -132,6 +141,9 @@ Stores are posted: a store instruction ends when SDRAM accepts its last line. Lo
 One extractor turns line or bank data into lane values. A fill that arrives together with shared-pass data waits one cycle in a fill buffer.
 A store marks the reads of its line that are still in flight "no fill": their data still goes to the older load, but not into L1.
 
+**AMOs (v5).** Word AMOs on shared memory only. An AMO holds a slot like a load. A pass serves the lowest pending lane of each bank, reads the words, and in the next cycle writes the new words and gives the old ones to the lanes (2 cycles per pass, D-51). Lanes of a warp with one address apply in lane order.
+**Front end (v5).** It takes the next instruction in the cycle in which the last shared pass gives its data (D-50).
+
 ## 5. Memory map and SDRAM
 
 | Region | Address | Size | Backing |
@@ -147,6 +159,10 @@ The SDRAM controller moves 16-byte lines (burst length 8 on the 16-bit bus).
 It keeps one row open in each of the 4 banks and refreshes every 7.8 µs.
 Bank = address bits [12:11] XOR the folded row bits (D-38), so arrays 8 KB × k apart fall into different banks.
 The controller accepts the next request in the last beat of a burst. A row hit then follows 8 cycles after the previous command, so the data bursts are back to back.
+
+## 5a. VGA scan-out (v5)
+
+`vga_scan` shows a 320 × 240 framebuffer of 16-bit pixels {4'b0, R, G, B} in SDRAM at 640 × 480, each pixel doubled in both directions. The pixel rate is 25.0 MHz (a pixel enable every 2 cycles of the 50 MHz clock; D-52). A line buffer (M9K) holds two source rows; each row is read in the 2 display lines before it, as a client of the SDRAM arbiter. Control registers: 0x030 enable, 0x034 framebuffer address (taken at the start of each frame, so a change shows at the next frame), 0x038 frame count.
 
 ## 6. Host interface
 
@@ -182,5 +198,6 @@ The counters are 40 bits wide. They count while a kernel runs.
 | 14 | SDRAM requests from the core |
 | 15 | shared-memory bank conflicts (extra passes) |
 | 16 | no-issue cycles: warps wait at a barrier (`bar`) |
+| 17 | cycles with the FPU busy (v5) |
 
 While a block runs, each cycle either issues a warp instruction or adds 1 to exactly one of counters 7 to 10 and 16. The one or two dispatch cycles between blocks count only as cycles.

@@ -11,6 +11,8 @@ module lsu_fv (
   input wire         go_i,
   input wire         load_i,
   input wire         store_i,
+  input wire         amo_i,          // v5: AMO (shared lanes only, as the core checks)
+  input wire [4:0]   aop_i,
   input wire [1:0]   size_i,
   input wire         uns_i,
   input wire [3:0]   act_i,
@@ -35,7 +37,7 @@ module lsu_fv (
 
   mgpu_lsu #(.NumLanes(4), .WarpW(2), .Slots(2), .L1Lines(4), .ShWords(2)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .lat_i (go_i), .go_i (go_i), .load_i (load_i),
-    .store_i (store_i), .size_i (size_i), .uns_i (uns_i), .act_i (act_i), .addr_i (addr_i),
+    .store_i (store_i), .amo_i (amo_i), .aop_i (aop_i), .size_i (size_i), .uns_i (uns_i), .act_i (act_i), .addr_i (addr_i),
     .shm_i (shm_i), .sdata_i (sdata_i), .w_i (2'd0), .rd_i (rd_i), .we_i (1'b1),
     .inval_i (inval_i), .rdy_o (rdy), .rdy_ld_o (rdy_ld), .idle_o (idle), .cv_o (cv),
     .cw_o (cw), .crd_o (crd), .cwe_o (cwe), .cact_o (cact), .cdata_o (cdata),
@@ -50,6 +52,8 @@ module lsu_fv (
   always @(*) if (init) assume (!rst_ni);
   always @(*) if (!init) assume (rst_ni);
   always @(*) if (go_i) assume (!(load_i && store_i) && (load_i ? rdy_ld : rdy));
+  // An AMO is a word load whose active lanes are all shared (the core faults otherwise).
+  always @(*) if (go_i && amo_i) assume (load_i && size_i == 2'd2 && (act_i & ~shm_i) == 4'd0);
   always @(*) if (cack_i) assume (cv);
 
   reg [2:0] out_q = 3'd0;

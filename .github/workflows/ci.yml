@@ -40,8 +40,20 @@ jobs:
           python3 -m venv ~/mgpu-venv
           ~/mgpu-venv/bin/pip install -q "cocotb>=2.0,<3" numpy pytest pyelftools matplotlib
 
+      - name: SoftFloat and TestFloat 3e (v5 FP reference)
+        run: |
+          cd $MGPU_TOOLS
+          [ -d berkeley-softfloat-3 ] || git clone -q https://github.com/ucb-bar/berkeley-softfloat-3.git
+          [ -d berkeley-testfloat-3 ] || git clone -q https://github.com/ucb-bar/berkeley-testfloat-3.git
+          make -s -C berkeley-softfloat-3/build/Linux-x86_64-GCC SPECIALIZE_TYPE=RISCV
+          make -s -C berkeley-testfloat-3/build/Linux-x86_64-GCC SPECIALIZE_TYPE=RISCV
+          cd $GITHUB_WORKSPACE && source env.sh && make fpref
+
       - name: Lint
         run: source env.sh && make lint
+
+      - name: FP units against TestFloat
+        run: source env.sh && make fp
 
       - name: ISA simulator
         run: source env.sh && make isa

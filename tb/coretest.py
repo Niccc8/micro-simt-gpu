@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import mgpu_isa
@@ -87,7 +88,9 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
     sim.run("sim_top", "cocotb_core",
             parameters={"ImemAw": launch.imem_aw, "Reconv": int(reconv == "ipdom"),
                         **(params or {})},
-            defines={"MGPU_TRACE": 1, "MGPU_SIM": 1}, plusargs=plus,
+            defines={"MGPU_TRACE": 1, "MGPU_SIM": 1,
+                     **({"MGPU_PROBE": 1} if os.environ.get("MGPU_PROBE") else {})},
+            plusargs=plus,
             env={"MGPU_JOB": str(jobdir / "job.json")})
     res = json.load(open(jobdir / "result.json"))
     assert res["sdram_errors"] == 0, "SDRAM model reported timing violations"

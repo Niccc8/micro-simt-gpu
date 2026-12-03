@@ -1,0 +1,5 @@
+date,git,version,verilator,cocotb,gcc,yosys,quartus,tool,top,device,config,le,registers,memory_bits,m9k,mult9,fmax_mhz,lut_yosys,dff_yosys,source
+2026-12-03T19:05:02,abb0e46-dirty,v5,5.055 devel,2.1.0,15.2.0,0.71+140,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,quartus,de10lite_top/mgpu,10M50DAF484C7G,warps=8 lanes=8 imem=8KB reconv=minsp,45538,14672,534887,111,92,53.89,,,synth
+2026-12-03T19:05:02,abb0e46-dirty,v5,5.055 devel,2.1.0,15.2.0,0.71+140,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,quartus,de10lite_top/mgpu_ipdom,10M50DAF484C7G,warps=8 lanes=8 imem=8KB reconv=ipdom,46682,15886,559463,114,92,52.74,,,synth
+2026-12-03T19:06:03,abb0e46-dirty,v5,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_top,generic LUT4,warps=8 lanes=8,,,,,,,62517,15540,synth
+2026-12-03T19:06:48,abb0e46-dirty,v5,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_core,generic LUT4,warps=8 lanes=8,,,,,,,55934,13708,synth

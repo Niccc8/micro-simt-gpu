@@ -1,0 +1,76 @@
+"""VGA scan-out test on sim_top (v5): a framebuffer pattern in the SDRAM model (loaded by
++sdram_load) must appear on the VGA pins, every source pixel as 2 x 2 display pixels.
+
+The host enables the scan-out and sets the framebuffer address. The test then waits for a
+vertical sync, counts the 33 back-porch lines (hs rising edges), and samples the 640 x 480
+visible pixels in the middle of each pixel (2 clock cycles per pixel). It also checks the sync
+periods and that the frame counter register counts frames.
+"""
+import os
+
+import cocotb
+from cocotb.triggers import FallingEdge, RisingEdge
+
+from host import CTRL, Host, start
+
+W, H = 320, 240
+FB = 0x8010_0000
+
+
+def pattern(x: int, y: int) -> int:
+    """Framebuffer pixel {R, G, B} of the test (also written by test_units.vga_hex)."""
+    return (x * 7 + y * 13 + (x ^ y) * 256) & 0xFFF
+
+
+@cocotb.test()
+async def vga_frame(dut):
+    host = Host(dut)
+    dut.dump_i.value = 0
+    await start(dut)
+    await host.write(CTRL + 0x034, [FB])
+    await host.write(CTRL + 0x030, [1])
+    f0 = (await host.read(CTRL + 0x038, 1))[0]
+
+    async def wait_level(sig, level, limit):
+        for n in range(limit):
+            await FallingEdge(dut.clk_i)
+            if int(sig.value) == level:
+                return n
+        raise TimeoutError(f"{sig._name} did not become {level}")
+
+    # One full frame passes first, so the line buffer has rows from the new address.
+    await wait_level(dut.vga_vs_o, 0, 2_000_000)
+    await wait_level(dut.vga_vs_o, 1, 10_000)
+    await wait_level(dut.vga_vs_o, 0, 2_000_000)
+    await wait_level(dut.vga_vs_o, 1, 10_000)
+    # 33 back-porch lines: their hs pulses end before line 0.
+    for _ in range(33):
+        await wait_level(dut.vga_hs_o, 0, 4000)
+        await wait_level(dut.vga_hs_o, 1, 400)
+    bad = 0
+    first = None
+    for y in range(480):
+        # hs rose at the end of the sync; this falling edge is in the first cycle of that
+        # pixel. 48 back-porch pixels follow; pixel x then has cycles 96 + 2x and 97 + 2x.
+        for _ in range(2 * 48 - 1):
+            await FallingEdge(dut.clk_i)
+        for x in range(640):
+            await FallingEdge(dut.clk_i)          # first cycle of the pixel
+            await FallingEdge(dut.clk_i)          # sample in the second cycle
+            got = (int(dut.vga_r_o.value) << 8) | (int(dut.vga_g_o.value) << 4) | \
+                int(dut.vga_b_o.value)
+            exp = pattern(x // 2, y // 2)
+            if got != exp:
+                bad += 1
+                if first is None:
+                    first = (x, y, got, exp)
+        if y < 479:
+            await wait_level(dut.vga_hs_o, 0, 4000)
+            await wait_level(dut.vga_hs_o, 1, 400)
+    assert bad == 0, f"{bad} pixels differ; first (x, y, got, expected) = {first}"
+    # Host requests start after a rising edge (host.py); the loop above ends at a falling edge.
+    await RisingEdge(dut.clk_i)
+    frames = (await host.read(CTRL + 0x038, 1))[0] - f0
+    assert frames >= 2, f"frame counter advanced by {frames}"
+    assert int(dut.sdram_errors_o.value) == 0
+    dut._log.info(f"VGA frame matches; frame counter +{frames}; seed {os.environ.get('MGPU_SEED')}")

@@ -91,6 +91,7 @@ The core latches the first cause, PC and thread slot. The host reads them from t
 
 ### 4.6 FP (v5) **[Δ D-17, G6]**
 Full Zfinx single precision. Five rounding modes plus dynamic. Per-thread `fflags`. Subnormals supported. Tininess after rounding. Canonical NaN 0x7FC00000.
+An invalid `frm` with dynamic rounding is an illegal instruction of the lowest such lane. `fflags`, `frm` and `fcsr` are the only writable CSRs; they start at 0 for each block. rs3 comes from a third register-file port **[Δ D-46]**. v5 kernels treat s1–s11 as caller-saved **[Δ D-49]**.
 
 ## 5. Microarchitecture
 
@@ -118,7 +119,7 @@ Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 - **Shared memory.** 8 banks, bank = addr[4:2]. Same word: broadcast. Different words in one bank: serialized and counted. Same-address AMOs: serialized **[Δ D-21, G10]**.
 - **L1.** Direct-mapped in v3. 2–4 outstanding misses in v4. 2-way in v6 if it pays. Write-through, no-write-allocate, update on hit. Invalidated at launch and by `fence` **[Δ D-20, G5]**.
 - **LOCAL window.** Interleaved per-thread stacks from v3 **[Δ D-23, R1]**.
-- **SDRAM controller.** BL = 8, open-row policy, overlapped requests, -7-grade timing rounded up to cycles **[Δ D-05, G16]**. Priority: VGA scan-out, then refresh, then cores. From v3 the next request is accepted in the last beat of a burst, so row hits stream at one line per 8 cycles; bank = address bits [12:11] XOR the folded row bits **[Δ D-38, D-40]**.
+- **SDRAM controller.** BL = 8, open-row policy, overlapped requests, -7-grade timing rounded up to cycles **[Δ D-05, G16]**. Refresh first; the host, the core and the VGA scan-out share the controller round-robin **[Δ D-52]**. From v3 the next request is accepted in the last beat of a burst, so row hits stream at one line per 8 cycles; bank = address bits [12:11] XOR the folded row bits **[Δ D-38, D-40]**.
 - **Load-store unit (v3).** One warp instruction at a time (blocking). Shared lanes first, then one 16-byte line group per 2 cycles. Stores are posted. A one-entry skid buffer holds the next memory instruction **[Δ D-37]**. Results write back in the first free W slot **[Δ D-39]**.
 
 ### 5.4 Barrier and exit **[Δ D-19, G7]**
@@ -142,8 +143,9 @@ The dispatcher gives one block of up to 64 threads to each core and the next blo
 
 ## 7. Graphics
 As in the original spec, with these additions:
-- Pixel clock 25.2 MHz from the PLL (0.1 % from 25.175 MHz) **[Δ W6]**.
-- Binning builds per-block lists in shared memory, then compacts them to global memory with a prefix scan **[Δ G14]**.
+- Pixel clock 25.0 MHz: a pixel enable every 2 cycles of the 50 MHz core clock, so the scan-out needs no second clock domain (59.5 Hz; monitors accept it) **[Δ D-52]**.
+- Binning counts triangles per 16 × 16 tile with shared-memory atomics, then builds the tile lists with a prefix scan **[Δ G14]**. One warp writes the lists, so their order (which decides depth ties) does not depend on timing **[Δ D-53]**.
+- The rasterizer uses integer edge functions on vertices snapped to 1/16 pixel, and fixed-point depth and intensity **[Δ D-53]**.
 
 ## 8. Performance counters and status **[Δ D-25, G13]**
 

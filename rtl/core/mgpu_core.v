@@ -1,6 +1,6 @@
 `default_nettype none
-// mgpu_core - v4 pipelined, multithreaded SIMT core with divergence, a memory system and
-//              latency hiding (docs/v4.md).
+// mgpu_core - v5 pipelined, multithreaded SIMT core with divergence, a memory system,
+//              latency hiding and Zfinx single precision (docs/v4.md, docs/v5.md).
 //
 // Purpose:     Runs one block of up to NumWarps x NumLanes threads. The warps share a 7-stage
 //              pipeline: S schedule, F fetch, D decode, R register read, X execute, M multiply,
@@ -11,6 +11,10 @@
 //              writes its register later, through the writeback buffer, in a free W slot. A
 //              per-warp scoreboard replays an instruction that uses a register with a pending
 //              result. `bar` stops a warp until all warps with live threads reach a barrier.
+//              v5 (HasF): FP instructions as long instructions in the FPU (mgpu_fpu) or in the
+//              divider slot (fdiv, fsqrt: mgpu_divsq); the simple ones in X (mgpu_fpsimple).
+//              fflags and frm are per thread; a CSR instruction on them waits until the warp
+//              has no FP instruction in flight.
 // Ports:       start_i starts a block with bid_i. done_o or fault_o pulses when the block ends.
 //              imem_*: fetch port, 1-cycle read latency.
 //              mem_*: 16-byte line requests, valid/grant, then one rvalid per request, in
@@ -37,7 +41,10 @@ module mgpu_core #(
   parameter integer L1Lines    = 512,  // L1 lines of 16 bytes (8 KB)
   parameter integer ShWords    = 512,  // words per shared-memory bank (8 banks: 16 KB)
   parameter integer LsuSlots   = 4,    // load instructions in flight in the LSU (v4)
-  parameter integer Sched      = 0     // 0 round-robin, 1 greedy-then-oldest (v4)
+  parameter integer Sched      = 0,    // 0 round-robin, 1 greedy-then-oldest (v4)
+  parameter integer HasF       = 1,    // Zfinx FP32 (v5)
+  parameter integer FpuDepth   = 64,   // FPU input queue entries (v5)
+  parameter integer FpuOut     = 16    // FPU instructions past the input queue (v5)
 ) (
   input  wire                   clk_i,
   input  wire                   rst_ni,
@@ -85,7 +92,8 @@ module mgpu_core #(
   output wire                   ev_l1_hit_o,    // L1 load hit (one line group)
   output wire                   ev_l1_miss_o,   // L1 load miss (one line group)
   output wire                   ev_txn_o,       // SDRAM request accepted
-  output wire                   ev_conf_o       // shared-memory bank conflict (extra pass)
+  output wire                   ev_conf_o,      // shared-memory bank conflict (extra pass)
+  output wire                   ev_fpu_o        // FPU busy (v5)
 );
   `include "mgpu_defs.vh"
 
@@ -96,6 +104,9 @@ module mgpu_core #(
   localparam integer ShBytes    = 8 * 4 * ShWords;
   localparam integer SW         = $clog2(StackBytes);           // stack offset bits
   localparam integer TW         = $clog2(NumWarps * NumLanes);  // thread slot bits
+  // FP instructions of one warp in flight: input queue, units and output queue, writeback
+  // buffer, divider slot.
+  localparam integer FcW        = $clog2(FpuDepth + FpuOut + 3);
 
   // ---------------------------------------------------------------------------------------
   // Warp state
@@ -114,6 +125,10 @@ module mgpu_core #(
   reg [NumWarps-1:0]          infl_q;      // warp has an instruction in the pipeline or LLU
   reg [NumWarps-1:0]          wait_q;      // warp was replayed: the skid buffer was full
   reg [NumWarps-1:0]          waitd_q;     // warp was replayed: the dividers were busy
+  reg [NumWarps-1:0]          waitf_q;     // warp was replayed: the FPU queue was full
+  reg [NumWarps*FcW-1:0]      fpc_q;       // FP instructions in flight per warp (v5)
+  reg [NumWarps*NumLanes*5-1:0] ffl_q;     // fflags per thread
+  reg [NumWarps*NumLanes*3-1:0] frm_q;     // frm per thread
   reg [NumWarps-1:0]          bar_q;       // warp waits at a barrier
   reg [NumWarps-1:0]          sbw_q;       // warp was replayed by the scoreboard
   reg [NumWarps*32-1:0]       hzm_q;       // the registers its replayed instruction needs
@@ -132,15 +147,18 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // S: schedule. Round-robin over ready warps; the pick is registered (D-09).
   // ---------------------------------------------------------------------------------------
-  wire [NumWarps-1:0] ready, sb_wait;
+  wire [NumWarps-1:0] ready, sb_wait, fpc_nz;
   genvar gw;
   generate
   for (gw = 0; gw < NumWarps; gw = gw + 1) begin : g_warp
     assign ready[gw]     = (|wact_q[gw*NL +: NL]) && !infl_q[gw] && !wait_q[gw] && !waitd_q[gw] &&
-                           !fix_q[gw] &&
+                           !waitf_q[gw] && !fix_q[gw] &&
                            !sel_pend_q[gw] && !bar_q[gw] && !sb_wait[gw];
     // A scoreboard-replayed warp waits until the registers of its instruction are written.
-    assign sb_wait[gw]   = sbw_q[gw] && (sb_q[gw*32 +: 32] & hzm_q[gw*32 +: 32]) != 32'd0;
+    // Bit 0 (x0 is never pending) stands for "FP instructions in flight" (FP CSR access).
+    assign fpc_nz[gw]    = fpc_q[gw*FcW +: FcW] != {FcW{1'b0}};
+    assign sb_wait[gw]   = sbw_q[gw] &&
+                           ((sb_q[gw*32 +: 32] | {31'd0, fpc_nz[gw]}) & hzm_q[gw*32 +: 32]) != 32'd0;
   end
   endgenerate
 
@@ -198,29 +216,38 @@ module mgpu_core #(
   wire        rd_illegal, rd_rd_we, rd_load, rd_store, rd_unsigned, rd_branch;
   wire        rd_jal, rd_jalr, rd_exit, rd_bar, rd_ecall, rd_ebreak, rd_mul, rd_div, rd_fence;
   /* verilator lint_on UNUSEDSIGNAL */
-  wire        rd_use1, rd_use2;
+  wire        rd_use1, rd_use2, rd_use3, rd_csrfp;
   /* verilator lint_off UNUSEDSIGNAL */
+  wire        rd_amo;
   wire [3:0]  rd_alu_op;
   wire [1:0]  rd_res_sel, rd_size;
   wire [11:0] rd_csr;
+  wire        rd_fpl, rd_fpd, rd_fps, rd_fprm;
+  wire [6:0]  rd_fpctrl;
   /* verilator lint_on UNUSEDSIGNAL */
 
-  mgpu_decode #(.HasM(1), .HasBar(1)) u_dec_r (
+  mgpu_decode #(.HasM(1), .HasBar(1), .HasF(HasF)) u_dec_r (
     .instr_i (r_instr), .illegal_o (rd_illegal), .alu_op_o (rd_alu_op), .a_sel_o (rd_a_sel),
     .b_imm_o (rd_b_imm), .imm_o (rd_imm), .res_sel_o (rd_res_sel), .rd_we_o (rd_rd_we),
     .is_load_o (rd_load), .is_store_o (rd_store), .mem_size_o (rd_size),
     .mem_unsigned_o (rd_unsigned), .is_branch_o (rd_branch), .is_jal_o (rd_jal),
     .is_jalr_o (rd_jalr), .is_exit_o (rd_exit), .is_bar_o (rd_bar), .is_ecall_o (rd_ecall),
     .is_ebreak_o (rd_ebreak), .is_mul_o (rd_mul), .is_div_o (rd_div),
-    .is_fence_o (rd_fence), .uses_rs1_o (rd_use1), .uses_rs2_o (rd_use2), .csr_o (rd_csr)
+    .is_fence_o (rd_fence), .uses_rs1_o (rd_use1), .uses_rs2_o (rd_use2),
+    .uses_rs3_o (rd_use3), .is_fpl_o (rd_fpl), .is_fpd_o (rd_fpd), .is_fps_o (rd_fps),
+    .fp_ctrl_o (rd_fpctrl), .fp_rm_o (rd_fprm), .csr_fp_o (rd_csrfp), .is_amo_o (rd_amo),
+    .csr_o (rd_csr)
   );
 
-  mgpu_regfile #(.NumWarps(NumWarps), .NumLanes(NL)) u_regfile (
+  wire [NL*32-1:0] rs3_data;
+  mgpu_regfile #(.NumWarps(NumWarps), .NumLanes(NL), .Ports(HasF != 0 ? 3 : 2)) u_regfile (
     .clk_i     (clk_i),
     .raddr_a_i ({f_w, imem_rdata_i[19:15]}),   // D: addresses from the fetched instruction
     .raddr_b_i ({f_w, imem_rdata_i[24:20]}),
+    .raddr_c_i ({f_w, imem_rdata_i[31:27]}),   // rs3 (v5)
     .rdata_a_o (rs1_data),
     .rdata_b_o (rs2_data),
+    .rdata_c_o (rs3_data),
     .we_i      (rf_we),
     .waddr_i   (rf_waddr),
     .wdata_i   (rf_wdata)
@@ -229,6 +256,7 @@ module mgpu_core #(
   wire [31:0]      r_pc32 = {{(30-ImemAw){1'b0}}, r_pc, 2'b00};
   wire [NL*32-1:0] r_opa, r_opb;
   reg  [NL*32-1:0] x_opa, x_opb;   // rs1 and rs2 for loads, stores, jalr and RV32M
+  reg  [NL*32-1:0] x_opc;          // rs3 (v5)
   genvar gr;
   generate
   for (gr = 0; gr < NL; gr = gr + 1) begin : g_opsel
@@ -243,6 +271,8 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   wire        d_illegal, d_rd_we, d_load, d_store, d_unsigned, d_branch;
   wire        d_jal, d_jalr, d_exit, d_bar, d_ecall, d_ebreak, d_mul, d_div, d_fence;
+  wire        d_use3, d_fpl, d_fpd, d_fps, d_fprm, d_csrfp, d_amo;
+  wire [6:0]  d_fpctrl;
   wire [3:0]  d_alu_op;
   wire [1:0]  d_res_sel, d_size;
   wire [31:0] d_imm;
@@ -252,14 +282,17 @@ module mgpu_core #(
   wire [1:0]  d_a_sel;
   /* verilator lint_on UNUSEDSIGNAL */
 
-  mgpu_decode #(.HasM(1), .HasBar(1)) u_dec_x (
+  mgpu_decode #(.HasM(1), .HasBar(1), .HasF(HasF)) u_dec_x (
     .instr_i (x_instr), .illegal_o (d_illegal), .alu_op_o (d_alu_op), .a_sel_o (d_a_sel),
     .b_imm_o (d_b_imm), .imm_o (d_imm), .res_sel_o (d_res_sel), .rd_we_o (d_rd_we),
     .is_load_o (d_load), .is_store_o (d_store), .mem_size_o (d_size),
     .mem_unsigned_o (d_unsigned), .is_branch_o (d_branch), .is_jal_o (d_jal),
     .is_jalr_o (d_jalr), .is_exit_o (d_exit), .is_bar_o (d_bar), .is_ecall_o (d_ecall),
     .is_ebreak_o (d_ebreak), .is_mul_o (d_mul), .is_div_o (d_div),
-    .is_fence_o (d_fence), .uses_rs1_o (d_use1), .uses_rs2_o (d_use2), .csr_o (d_csr)
+    .is_fence_o (d_fence), .uses_rs1_o (d_use1), .uses_rs2_o (d_use2),
+    .uses_rs3_o (d_use3), .is_fpl_o (d_fpl), .is_fpd_o (d_fpd), .is_fps_o (d_fps),
+    .fp_ctrl_o (d_fpctrl), .fp_rm_o (d_fprm), .csr_fp_o (d_csrfp), .is_amo_o (d_amo),
+    .csr_o (d_csr)
   );
 
   wire [31:0] x_pc32 = {{(30-ImemAw){1'b0}}, x_pc, 2'b00};
@@ -284,6 +317,22 @@ module mgpu_core #(
   /* verilator lint_on UNUSEDSIGNAL */
   wire [NL*26-1:0] lane_phys;
   wire [NL-1:0]    lane_taken, lane_mis, lane_acc, lane_shm;
+  // v5: per-lane FP state of the X warp, resolved rounding mode, FP CSR write value.
+  reg  [NL*5-1:0]  x_ffl;
+  reg  [NL*3-1:0]  x_frm;
+  wire [NL*3-1:0]  lane_rm;
+  wire [NL-1:0]    lane_badrm, lane_fpnv;
+  wire [NL*8-1:0]  lane_csrw;
+  integer xw;
+  always @(*) begin
+    x_ffl = {NL*5{1'b0}};
+    x_frm = {NL*3{1'b0}};
+    for (xw = 0; xw < NumWarps; xw = xw + 1)
+      if (x_w == xw[WarpW-1:0]) begin
+        x_ffl = ffl_q[xw*NL*5 +: NL*5];
+        x_frm = frm_q[xw*NL*3 +: NL*3];
+      end
+  end
 
   genvar gl;
   generate
@@ -313,12 +362,47 @@ module mgpu_core #(
 
     wire [31:0] tid  = x_w * NL + gl;
     wire [31:0] slot = CoreId * NumWarps * NL + tid;
-    wire [31:0] csr_val = (d_csr == CSR_TID)  ? tid :
+    // FP CSRs (v5): old value; new value of a csrrw/csrrs/csrrc (immediate forms: uimm).
+    wire [4:0]  ffl   = x_ffl[gl*5 +: 5];
+    wire [2:0]  frm   = x_frm[gl*3 +: 3];
+    wire [31:0] fcsr_old = (d_csr == CSR_FFLAGS) ? {27'd0, ffl} :
+                           (d_csr == CSR_FRM)    ? {29'd0, frm} : {24'd0, frm, ffl};
+    wire [7:0]  fcsr_src = x_instr[14] ? {3'd0, x_instr[19:15]} : x_opa[gl*32 +: 8];
+    wire [7:0]  fcsr_new = (x_instr[13:12] == 2'b01) ? fcsr_src :
+                           (x_instr[13:12] == 2'b10) ? fcsr_old[7:0] | fcsr_src :
+                                                       fcsr_old[7:0] & ~fcsr_src;
+    assign lane_csrw[gl*8 +: 8] = (d_csr == CSR_FFLAGS) ? {frm, fcsr_new[4:0]} :
+                                  (d_csr == CSR_FRM)    ? {fcsr_new[2:0], ffl} : fcsr_new[7:0];
+    // Rounding mode: the instruction's, or frm (dynamic, funct3 = 7). frm 5-7 is illegal.
+    wire        dyn  = x_instr[14:12] == 3'b111;
+    assign lane_rm[gl*3 +: 3] = dyn ? frm : x_instr[14:12];
+    assign lane_badrm[gl] = d_fprm && dyn && x_act[gl] && frm > 3'd4;
+
+    wire [31:0] fps_y;
+    wire        fps_nv;
+    if (HasF != 0) begin : g_fps
+      mgpu_fpsimple u_fps (
+        .a_i  (x_opa[gl*32 +: 32]),
+        .b_i  (x_opb[gl*32 +: 32]),
+        .f5_i (x_instr[31:27]),
+        .f3_i (x_instr[13:12]),
+        .y_o  (fps_y),
+        .nv_o (fps_nv)
+      );
+    end else begin : g_no_fps
+      assign fps_y  = 32'd0;
+      assign fps_nv = 1'b0;
+    end
+    assign lane_fpnv[gl] = fps_nv;
+
+    wire [31:0] csr_val = d_csrfp             ? fcsr_old :
+                          (d_csr == CSR_TID)  ? tid :
                           (d_csr == CSR_LANE) ? gl :
                           (d_csr == CSR_SP0)  ? LOCAL_BASE + (slot + 32'd1) * StackBytes :
                           csr_uni;
 
-    assign lane_res[gl*32 +: 32]  = (d_res_sel == RES_LINK) ? x_pc32 + 32'd4 :
+    assign lane_res[gl*32 +: 32]  = d_fps                   ? fps_y :
+                                    (d_res_sel == RES_LINK) ? x_pc32 + 32'd4 :
                                     (d_res_sel == RES_CSR)  ? csr_val : y;
     assign lane_agen[gl*32 +: 32] = agen;
     assign lane_taken[gl]         = taken;
@@ -333,20 +417,27 @@ module mgpu_core #(
     wire [19:0] lmap = {lo[19:SW+TW], lo[SW-1:2], lo[SW+TW-1:SW], lo[1:0]};
     assign lane_phys[gl*26 +: 26] = in_local ? (LOCAL_PHYS | {6'd0, lmap}) : agen[25:0];
     assign lane_shm[gl] = in_shared;
-    assign lane_acc[gl] = !(in_global || in_local || in_shared);
+    // An AMO is legal on shared memory only (D-15).
+    assign lane_acc[gl] = d_amo ? !in_shared : !(in_global || in_local || in_shared);
     assign lane_mis[gl] = (d_size == 2'd1 && agen[0]) || (d_size == 2'd2 && agen[1:0] != 2'b00);
   end
   endgenerate
 
-  reg [LaneW-1:0] first_act, first_mf;
-  reg             any_mf;
+  reg [LaneW-1:0] first_act, first_mf, first_rm;
+  reg             any_mf, any_badrm;
   integer j;
   always @(*) begin
     first_act = {LaneW{1'b0}};
     first_mf  = {LaneW{1'b0}};
+    first_rm  = {LaneW{1'b0}};
     any_mf    = 1'b0;
+    any_badrm = 1'b0;
     for (j = NL - 1; j >= 0; j = j - 1) begin
       if (x_act[j]) first_act = j[LaneW-1:0];
+      if (lane_badrm[j]) begin
+        first_rm  = j[LaneW-1:0];
+        any_badrm = 1'b1;
+      end
       if (x_act[j] && (lane_mis[j] || lane_acc[j])) begin
         first_mf = j[LaneW-1:0];
         any_mf   = 1'b1;
@@ -354,7 +445,8 @@ module mgpu_core #(
     end
   end
 
-  wire       is_mem   = d_load || d_store;
+  wire       is_mem   = d_load || d_store || d_amo;
+  wire       d_ld     = d_load || d_amo;       // holds an LSU slot and writes rd later
   wire       mf_mis   = lane_mis[first_mf];
   wire [4:0] mf_cause = d_load ? (mf_mis ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_ACCESS)
                                : (mf_mis ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_ACCESS);
@@ -402,7 +494,7 @@ module mgpu_core #(
   always @(*) begin
     exe_fault = 1'b1;
     exe_cause = CAUSE_ILLEGAL;
-    if (d_illegal)                exe_cause = CAUSE_ILLEGAL;
+    if (d_illegal || any_badrm)   exe_cause = CAUSE_ILLEGAL;
     else if (d_ecall)             exe_cause = CAUSE_ECALL;
     else if (d_ebreak)            exe_cause = CAUSE_BREAKPOINT;
     else if (is_mem && any_mf)    exe_cause = mf_cause;
@@ -411,6 +503,7 @@ module mgpu_core #(
     else                          exe_fault = 1'b0;
   end
   wire [LaneW-1:0] fault_lane = (d_illegal || d_ecall || d_ebreak) ? first_act :
+                                any_badrm ? first_rm :
                                 (is_mem && any_mf) ? first_mf :
                                 any_ff ? first_ff : first_act;
 
@@ -419,8 +512,10 @@ module mgpu_core #(
   // cycle still counts as pending); R checks the registers that the instruction uses.
   // (sb_q is declared with the warp state.)
   reg  [31:0] r_sb;
+  reg         r_fpb;    // the warp has FP instructions in flight (copied in D, as r_sb)
   reg         x_haz;
   wire        r_haz = (rd_use1 && r_sb[r_instr[19:15]]) || (rd_use2 && r_sb[r_instr[24:20]]) ||
+                      (rd_use3 && r_sb[r_instr[31:27]]) || (rd_csrfp && r_fpb) ||
                       (rd_rd_we && r_sb[r_instr[11:7]]);
 
   wire x_ok      = x_v && !halt_q && !x_haz;       // the operands are current
@@ -430,24 +525,31 @@ module mgpu_core #(
   // is busy (D-37). A divide enters the dividers when they are free. Else it is replayed.
   reg  sk_v_q, sk_load_q;
   reg  div_busy_q;                                 // a divide runs or waits for writeback
+  wire d_dv      = d_div || d_fpd;                 // divider slot: RV32M divide, fdiv, fsqrt
+  wire fpu_rdy;
   wire lsu_rdy, lsu_rdy_ld;
-  wire lsu_can   = d_load ? lsu_rdy_ld : lsu_rdy;
+  wire lsu_can   = d_ld ? lsu_rdy_ld : lsu_rdy;
   wire sk_go     = sk_v_q && (sk_load_q ? lsu_rdy_ld : lsu_rdy);
   /* verilator lint_off UNUSEDSIGNAL */   // the general form; formal compares the short ones
   wire mem_start = x_go && x_mem && !sk_v_q && lsu_can;
   /* verilator lint_on UNUSEDSIGNAL */
   wire x_park    = x_go && x_mem && !sk_v_q && !lsu_can;
-  wire div_start = x_go && d_div && !div_busy_q;
+  wire div_start = x_go && d_dv && !div_busy_q;
   wire x_replay  = (x_v && !halt_q && x_haz) || (x_go && x_mem && sk_v_q) ||
-                   (x_go && d_div && div_busy_q);
-  // For a load, store, fence or divide the general fault check reduces to: illegal, a memory
-  // fault, or a next PC (pc + 4) outside IMEM. This short form keeps the branch and jalr
-  // target logic off the LSU start and scoreboard paths (v3, v4 critical paths). Formal
-  // checks that both uses equal their general forms.
-  wire x_mfault  = d_illegal || (is_mem && any_mf) || (x_pc == {ImemAw{1'b1}});
-  // A load or divide that leaves X sets the pending bit of its rd.
-  wire x_sb_set  = x_v && !halt_q && !x_haz && !x_mfault && d_rd_we && x_instr[11:7] != 5'd0 &&
-                   ((d_load && !sk_v_q) || (d_div && !div_busy_q));
+                   (x_go && d_dv && div_busy_q) || (x_go && d_fpl && !fpu_rdy);
+  // For a load, store, fence, divide or FP long instruction the general fault check reduces
+  // to: illegal (also an invalid dynamic rounding mode), a memory fault, or a next PC
+  // (pc + 4) outside IMEM. This short form keeps the branch and jalr target logic off the
+  // LSU start and scoreboard paths (v3, v4 critical paths). Formal checks that the uses
+  // equal their general forms.
+  wire x_mfault  = d_illegal || any_badrm || (is_mem && any_mf) || (x_pc == {ImemAw{1'b1}});
+  wire x_lgo     = x_v && !halt_q && !x_haz && !x_mfault;   // a long instruction may start
+  // A load, divide or FP long instruction that leaves X sets the pending bit of its rd.
+  wire x_sb_set  = x_lgo && d_rd_we && x_instr[11:7] != 5'd0 &&
+                   ((d_ld && !sk_v_q) || (d_dv && !div_busy_q) || (d_fpl && fpu_rdy));
+  // FP instructions in flight per warp: FPU starts and fdiv/fsqrt starts (also with rd = x0).
+  wire fpu_go    = x_lgo && d_fpl && fpu_rdy;
+  wire fp_issue  = fpu_go || (x_lgo && d_fpd && !div_busy_q);
 
   // ---------------------------------------------------------------------------------------
   // M and W pipeline registers
@@ -457,11 +559,17 @@ module mgpu_core #(
   reg [1:0]           m_dd, w_dd;
   reg [4:0]           m_rd, w_rd;
   reg                 m_we, w_we, m_exit, w_exit, m_mul, m_long, w_long, m_rep, w_rep;
-  reg                 m_bar, w_bar, m_haz, w_haz, m_dv, w_dv;
+  reg                 m_bar, w_bar, m_haz, w_haz, m_dv, w_dv, m_fq, w_fq;
+  reg                 m_fps, w_fps, m_csrw, w_csrw;   // v5: simple FP flags, FP CSR write
+  reg [NL-1:0]        m_fpnv, w_fpnv;
+  reg [NL*8-1:0]      m_csrv, w_csrv;
   reg [31:0]          m_hzm, w_hzm;   // registers the instruction uses (scoreboard wait)
-  wire [31:0]         x_hzm = (({31'd0, d_use1} << x_instr[19:15]) |
-                               ({31'd0, d_use2} << x_instr[24:20]) |
-                               ({31'd0, d_rd_we} << x_instr[11:7])) & 32'hFFFF_FFFE;
+  // Bit 0: an FP CSR access waits for the warp's FP instructions (see sb_wait).
+  wire [31:0]         x_hzm = ((({31'd0, d_use1} << x_instr[19:15]) |
+                                ({31'd0, d_use2} << x_instr[24:20]) |
+                                ({31'd0, d_use3} << x_instr[31:27]) |
+                                ({31'd0, d_rd_we} << x_instr[11:7])) & 32'hFFFF_FFFE) |
+                              {31'd0, d_csrfp};
   reg                 m_dvg, w_dvg;
   reg [ImemAw:0]      w_tab;   // {valid, reconvergence pc} of the W instruction
 
@@ -475,6 +583,8 @@ module mgpu_core #(
   reg [4:0]        wb_rd_q;
   reg              wb_we_q;
   reg [NL*32-1:0]  wb_res_q;
+  reg              wb_fp_q;     // an FP result: OR its flags, count it out of fpc_q (v5)
+  reg [NL*5-1:0]   wb_fl_q;
 
   assign llu_need_slot = wb_v_q;
   wire w_retire   = w_v && !w_rep;                         // every instruction commits in W
@@ -485,7 +595,8 @@ module mgpu_core #(
   reg [WarpW-1:0]  sk_w_q;
   reg [NL-1:0]     sk_act_q, sk_shm_q;
   reg [4:0]        sk_rd_q;
-  reg              sk_we_q, sk_store_q, sk_uns_q;
+  reg              sk_we_q, sk_store_q, sk_uns_q, sk_amo_q;
+  reg  [4:0]       sk_aop_q;
   reg [1:0]        sk_size_q;
   reg [NL*26-1:0]  sk_addr_q;
   reg [NL*32-1:0]  sk_sdata_q;
@@ -502,7 +613,7 @@ module mgpu_core #(
   wire [4:0]       lsu_crd;
   wire [NL-1:0]    lsu_cact;
   wire [NL*32-1:0] lsu_cdata;
-  wire             take_div, take_lsu;
+  wire             take_div, take_lsu, take_fpu;
 
   mgpu_lsu #(.NumLanes(NL), .WarpW(WarpW), .Slots(LsuSlots), .L1Lines(L1Lines),
              .ShWords(ShWords)) u_lsu (
@@ -510,8 +621,10 @@ module mgpu_core #(
     .rst_ni      (rst_ni),
     .lat_i       (lsu_lat || sk_go),
     .go_i        (lsu_go_x || sk_go),
-    .load_i      (sk_go ? sk_load_q  : d_load),
+    .load_i      (sk_go ? sk_load_q  : d_ld),
     .store_i     (sk_go ? sk_store_q : d_store),
+    .amo_i       (sk_go ? sk_amo_q   : d_amo),
+    .aop_i       (sk_go ? sk_aop_q   : x_instr[31:27]),
     .size_i      (sk_go ? sk_size_q  : d_size),
     .uns_i       (sk_go ? sk_uns_q   : d_unsigned),
     .act_i       (sk_go ? sk_act_q   : x_act),
@@ -546,37 +659,137 @@ module mgpu_core #(
     .ev_conf_o   (ev_conf_o)
   );
 
-  // Lane dividers run in lockstep; lane 0 signals the end. The result holds until the next
-  // start, so it can wait for the writeback buffer.
+  // Divider slot. Each lane has an integer divider (RV32M); the active lanes start together
+  // and run for their own number of cycles. v5 (D-48): fdiv.s and fsqrt.s use one shared FP
+  // divide unit: the lane dividers only hold the raw operands, and a sequencer runs the
+  // active lanes one after another through the FP unit and writes each result back to its
+  // lane divider. The slot is ready when no lane divider is busy and no FP lane is left.
+  // The result holds until the next start, so it can wait for the writeback buffer.
   /* verilator lint_off UNUSEDSIGNAL */
   wire [NL-1:0]    div_done;
+  wire [NL*5-1:0]  div_lfl;     // integer dividers: always 0
   /* verilator lint_on UNUSEDSIGNAL */
-  wire [NL*32-1:0] div_y;
+  wire [NL-1:0]    div_lbusy;
+  wire [NL*32-1:0] div_y, dv_opa, dv_opb;
   reg              div_rdy_q;
   reg [WarpW-1:0]  dv_w_q;
   reg [NL-1:0]     dv_act_q;
   reg [4:0]        dv_rd_q;
-  reg              dv_we_q;
+  reg              dv_we_q, dv_fp_q;
+  wire [1:0]       dv_mode = !d_fpd ? 2'd0 : (x_instr[31:27] == 5'b01011) ? 2'd2 : 2'd1;
+
+  // FP sequencer state.
+  reg  [NL-1:0]    fq_pend_q;   // lanes still to run through the FP unit
+  reg              fq_run_q;    // the FP unit works on lane fq_lane_q
+  reg  [LaneW-1:0] fq_lane_q;
+  reg  [1:0]       fq_mode_q;
+  reg  [NL*3-1:0]  fq_rm_q;
+  reg  [NL*5-1:0]  fq_fl_q;     // flags of each lane
+  wire [LaneW-1:0] fq_next  = lowest(fq_pend_q);
+  wire             fq_start = !fq_run_q && fq_pend_q != {NL{1'b0}};
+  wire             fq_done;
+  wire [31:0]      fq_y;
+  wire [4:0]       fq_fl;
+
   genvar gd;
   generate
   for (gd = 0; gd < NL; gd = gd + 1) begin : g_div
-    mgpu_div u_div (
+    mgpu_divsq #(.HasInt(1), .HasFp(0)) u_div (
       .clk_i   (clk_i),
       .rst_ni  (rst_ni),
-      .start_i (x_v && !halt_q && !x_haz && d_div && !div_busy_q),   // no fault check
+      .start_i (x_v && !halt_q && !x_haz && d_dv && !div_busy_q && x_act[gd]),   // no fault check
       .a_i     (x_opa[gd*32 +: 32]),
       .b_i     (x_opb[gd*32 +: 32]),
-      .op_i    (x_instr[13:12]),
+      .op_i    (d_fpd ? 2'b01 : x_instr[13:12]),   // FP: hold the raw operands (unsigned code)
+      .fp_i    (HasF != 0 ? dv_mode : 2'd0),
+      .rm_i    (3'd0),
       .done_o  (div_done[gd]),
-      .y_o     (div_y[gd*32 +: 32])
+      .busy_o  (div_lbusy[gd]),
+      .y_o     (div_y[gd*32 +: 32]),
+      .fl_o    (div_lfl[gd*5 +: 5]),
+      .wr_i    (fq_done && fq_lane_q == gd[LaneW-1:0]),
+      .wdata_i (fq_y),
+      .opa_o   (dv_opa[gd*32 +: 32]),
+      .opb_o   (dv_opb[gd*32 +: 32])
     );
+  end
+  if (HasF != 0) begin : g_fdiv
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire        f_busy;
+    wire [31:0] f_opa, f_opb;
+    /* verilator lint_on UNUSEDSIGNAL */
+    mgpu_divsq #(.HasInt(0), .HasFp(1)) u_fdiv (
+      .clk_i   (clk_i),
+      .rst_ni  (rst_ni),
+      .start_i (fq_start),
+      .a_i     (dv_opa[fq_next*32 +: 32]),
+      .b_i     (dv_opb[fq_next*32 +: 32]),
+      .op_i    (2'd0),
+      .fp_i    (fq_mode_q),
+      .rm_i    (fq_rm_q[fq_next*3 +: 3]),
+      .done_o  (fq_done),
+      .busy_o  (f_busy),
+      .y_o     (fq_y),
+      .fl_o    (fq_fl),
+      .wr_i    (1'b0),
+      .wdata_i (32'd0),
+      .opa_o   (f_opa),
+      .opb_o   (f_opb)
+    );
+  end else begin : g_no_fdiv
+    assign fq_done = 1'b0;
+    assign fq_y    = 32'd0;
+    assign fq_fl   = 5'd0;
+  end
+  endgenerate
+  wire [NL*5-1:0]  div_fl = fq_fl_q;
+
+  // FPU (v5).
+  wire             fpu_idle, fpu_cv, fpu_cwe;
+  wire [WarpW-1:0] fpu_cw;
+  wire [4:0]       fpu_crd;
+  wire [NL-1:0]    fpu_cact;
+  wire [NL*32-1:0] fpu_cdata;
+  wire [NL*5-1:0]  fpu_cfl;
+  generate
+  if (HasF != 0) begin : g_fpu
+    mgpu_fpu #(.NumLanes(NL), .WarpW(WarpW), .Depth(FpuDepth), .OutDepth(FpuOut)) u_fpu (
+      .clk_i   (clk_i),
+      .rst_ni  (rst_ni),
+      .go_i    (fpu_go),
+      .ctrl_i  (d_fpctrl),
+      .a_i     (x_opa),
+      .b_i     (x_opb),
+      .c_i     (x_opc),
+      .rm_i    (lane_rm),
+      .w_i     (x_w),
+      .rd_i    (x_instr[11:7]),
+      .we_i    (d_rd_we),
+      .act_i   (x_act),
+      .rdy_o   (fpu_rdy),
+      .idle_o  (fpu_idle),
+      .cv_o    (fpu_cv),
+      .cw_o    (fpu_cw),
+      .crd_o   (fpu_crd),
+      .cwe_o   (fpu_cwe),
+      .cact_o  (fpu_cact),
+      .cdata_o (fpu_cdata),
+      .cfl_o   (fpu_cfl),
+      .cack_i  (take_fpu)
+    );
+  end else begin : g_no_fpu
+    assign fpu_rdy = 1'b0; assign fpu_idle = 1'b1; assign fpu_cv = 1'b0; assign fpu_cwe = 1'b0;
+    assign fpu_cw = {WarpW{1'b0}}; assign fpu_crd = 5'd0; assign fpu_cact = {NL{1'b0}};
+    assign fpu_cdata = {NL*32{1'b0}}; assign fpu_cfl = {NL*5{1'b0}};
   end
   endgenerate
 
-  // The writeback buffer takes a divider result first, else a completed LSU load.
+  // The writeback buffer takes a divider result first, then a completed LSU load, then an
+  // FPU result.
   wire wb_free = !wb_v_q || llu_commit;
   assign take_div = wb_free && div_rdy_q;
   assign take_lsu = wb_free && !div_rdy_q && lsu_cv;
+  assign take_fpu = wb_free && !div_rdy_q && !lsu_cv && fpu_cv;
 
   // ---------------------------------------------------------------------------------------
   // Register file write: the W stage, or the writeback buffer in a free slot.
@@ -743,10 +956,11 @@ module mgpu_core #(
     if (!rst_ni) begin
       run_q <= 1'b0; halt_q <= 1'b0; done_o <= 1'b0; fault_o <= 1'b0;
       live_q <= {NumWarps*NL{1'b0}}; infl_q <= {NumWarps{1'b0}}; wait_q <= {NumWarps{1'b0}};
-      waitd_q <= {NumWarps{1'b0}};
+      waitd_q <= {NumWarps{1'b0}}; waitf_q <= {NumWarps{1'b0}}; fpc_q <= {NumWarps*FcW{1'b0}};
       llu_bub_sent_q <= 1'b0; wb_old_q <= 1'b0; ev_replay_q <= 1'b0; wb_v_q <= 1'b0;
       sk_v_q <= 1'b0; bar_q <= {NumWarps{1'b0}}; div_busy_q <= 1'b0; div_rdy_q <= 1'b0;
       sb_q <= {NumWarps*32{1'b0}}; sbw_q <= {NumWarps{1'b0}};
+      fq_pend_q <= {NL{1'b0}}; fq_run_q <= 1'b0;
       x_haz <= 1'b0;
       s_v <= 1'b0; f_v <= 1'b0; r_v <= 1'b0; x_v <= 1'b0; m_v <= 1'b0; w_v <= 1'b0;
       s_bub <= 1'b0; f_bub <= 1'b0; r_bub <= 1'b0; x_bub <= 1'b0; m_bub <= 1'b0; w_bub <= 1'b0;
@@ -773,13 +987,15 @@ module mgpu_core #(
         end
         fix_q <= {NumWarps{1'b0}};
         bar_q <= {NumWarps{1'b0}};
+        ffl_q <= {NumWarps*NL*5{1'b0}};
+        frm_q <= {NumWarps*NL*3{1'b0}};
         sbw_q <= {NumWarps{1'b0}};
         sel_pend_q <= {NumWarps{1'b0}};
         rr_q   <= {WarpW{1'b1}};
         argp_q <= argp_i; bid_q <= bid_i; bdim_q <= bdim_i; gdim_q <= gdim_i;
         run_q  <= 1'b1;
         halt_q <= 1'b0;
-      end else if (run_q && lsu_idle && !sk_v_q && !div_busy_q && !wb_v_q && pipe_empty &&
+      end else if (run_q && lsu_idle && fpu_idle && !sk_v_q && !div_busy_q && !wb_v_q && pipe_empty &&
                    !sel_v_q &&
                    (halt_q || live_q == {NumWarps*NL{1'b0}})) begin
         run_q  <= 1'b0;
@@ -811,16 +1027,18 @@ module mgpu_core #(
       r_v <= f_v; r_bub <= f_bub; r_w <= f_w; r_pc <= f_pc; r_act <= f_act;
       r_instr <= imem_rdata_i;
       r_sb    <= sb_q[f_w*32 +: 32];
+      r_fpb   <= fpc_nz[f_w];
       // R
       x_v <= r_v; x_bub <= r_bub; x_w <= r_w; x_pc <= r_pc; x_act <= r_act;
       x_instr <= r_instr;
       x_haz   <= r_v && r_haz;
-      x_opa <= r_opa; x_opb <= r_opb;
+      x_opa <= r_opa; x_opb <= r_opb; x_opc <= rs3_data;
       // X
       m_v <= x_go || x_replay; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
       m_res <= lane_res; m_npcs <= lane_npc; m_dd <= dd; m_dvg <= dvg; m_rd <= x_instr[11:7];
-      m_we <= d_rd_we; m_exit <= d_exit; m_mul <= d_mul; m_long <= d_load || d_div;
-      m_rep <= x_replay; m_bar <= d_bar; m_haz <= x_haz; m_dv <= d_div; m_hzm <= x_hzm;
+      m_we <= d_rd_we; m_exit <= d_exit; m_mul <= d_mul; m_long <= d_ld || d_dv || d_fpl;
+      m_rep <= x_replay; m_bar <= d_bar; m_haz <= x_haz; m_dv <= d_dv; m_hzm <= x_hzm;
+      m_fq <= d_fpl; m_fps <= d_fps; m_fpnv <= lane_fpnv; m_csrw <= d_csrfp; m_csrv <= lane_csrw;
       if (x_ok && exe_fault) begin
         halt_q    <= 1'b1;
         f_cause_q <= exe_cause;
@@ -832,6 +1050,7 @@ module mgpu_core #(
       w_dd <= m_dd; w_dvg <= m_dvg; w_tab <= tab_rdata;
       w_rd <= m_rd; w_we <= m_we; w_exit <= m_exit; w_long <= m_long; w_rep <= m_rep;
       w_bar <= m_bar; w_haz <= m_haz; w_dv <= m_dv; w_hzm <= m_hzm;
+      w_fq <= m_fq; w_fps <= m_fps; w_fpnv <= m_fpnv; w_csrw <= m_csrw; w_csrv <= m_csrv;
       w_res <= m_mul ? mul_y : m_res;
       // W
       if (w_v) infl_q[w_w] <= 1'b0;              // retire, or replay (the warp keeps its PC)
@@ -880,9 +1099,11 @@ module mgpu_core #(
       // are free. A warp replayed by the scoreboard waits until the registers that its
       // instruction uses are written (sb_wait).
       if (!sk_v_q || lsu_go_x || sk_go) wait_q <= {NumWarps{1'b0}};   // about when the skid frees
-      else if (w_v && w_rep && !w_haz && !w_dv) wait_q[w_w] <= 1'b1;
+      else if (w_v && w_rep && !w_haz && !w_dv && !w_fq) wait_q[w_w] <= 1'b1;
       if (!div_busy_q) waitd_q <= {NumWarps{1'b0}};
       else if (w_v && w_rep && !w_haz && w_dv) waitd_q[w_w] <= 1'b1;
+      if (fpu_rdy) waitf_q <= {NumWarps{1'b0}};
+      else if (w_v && w_rep && !w_haz && w_fq) waitf_q[w_w] <= 1'b1;
       if (issue) sbw_q[pick] <= 1'b0;
       if (w_v && w_rep && w_haz) begin
         sbw_q[w_w] <= 1'b1;
@@ -901,7 +1122,8 @@ module mgpu_core #(
       // Skid buffer: the registers load without the fault check; the valid bit waits for it.
       if (sk_lat) begin
         sk_w_q <= x_w; sk_act_q <= x_act; sk_rd_q <= x_instr[11:7]; sk_we_q <= d_rd_we;
-        sk_load_q <= d_load; sk_store_q <= d_store; sk_uns_q <= d_unsigned; sk_size_q <= d_size;
+        sk_load_q <= d_ld; sk_store_q <= d_store; sk_uns_q <= d_unsigned; sk_size_q <= d_size;
+        sk_amo_q <= d_amo; sk_aop_q <= x_instr[31:27];
         sk_addr_q <= lane_phys; sk_shm_q <= lane_shm; sk_sdata_q <= x_opb;
       end
       if (x_park) sk_v_q <= 1'b1;
@@ -911,8 +1133,26 @@ module mgpu_core #(
       if (div_start) begin
         div_busy_q <= 1'b1;
         dv_w_q <= x_w; dv_act_q <= x_act; dv_rd_q <= x_instr[11:7]; dv_we_q <= d_rd_we;
+        dv_fp_q <= d_fpd;
       end
-      if (div_done[0]) div_rdy_q <= 1'b1;
+      // The lanes set busy_o in the cycle after the start, as div_busy_q is set.
+      if (div_busy_q && !div_rdy_q && div_lbusy == {NL{1'b0}} && fq_pend_q == {NL{1'b0}} &&
+          !fq_run_q) div_rdy_q <= 1'b1;
+      // FP sequencer: one lane at a time through the shared FP divide unit.
+      if (div_start) begin
+        fq_pend_q <= d_fpd ? x_act : {NL{1'b0}};
+        fq_mode_q <= dv_mode;
+        fq_rm_q   <= lane_rm;
+        fq_fl_q   <= {NL*5{1'b0}};
+      end else if (fq_start) begin
+        fq_pend_q[fq_next] <= 1'b0;
+        fq_run_q  <= 1'b1;
+        fq_lane_q <= fq_next;
+      end
+      if (fq_done) begin
+        fq_run_q <= 1'b0;
+        fq_fl_q[fq_lane_q*5 +: 5] <= fq_fl;
+      end
       if (take_div) begin
         div_rdy_q  <= 1'b0;
         div_busy_q <= 1'b0;
@@ -922,10 +1162,35 @@ module mgpu_core #(
       if (llu_commit) wb_v_q <= 1'b0;
       if (take_div) begin
         wb_v_q <= 1'b1; wb_w_q <= dv_w_q; wb_act_q <= dv_act_q; wb_rd_q <= dv_rd_q;
-        wb_we_q <= dv_we_q; wb_res_q <= div_y;
+        wb_we_q <= dv_we_q; wb_res_q <= div_y; wb_fp_q <= dv_fp_q; wb_fl_q <= div_fl;
       end else if (take_lsu) begin
         wb_v_q <= 1'b1; wb_w_q <= lsu_cw; wb_act_q <= lsu_cact; wb_rd_q <= lsu_crd;
-        wb_we_q <= lsu_cwe; wb_res_q <= lsu_cdata;
+        wb_we_q <= lsu_cwe; wb_res_q <= lsu_cdata; wb_fp_q <= 1'b0;
+      end else if (take_fpu) begin
+        wb_v_q <= 1'b1; wb_w_q <= fpu_cw; wb_act_q <= fpu_cact; wb_rd_q <= fpu_crd;
+        wb_we_q <= fpu_cwe; wb_res_q <= fpu_cdata; wb_fp_q <= 1'b1; wb_fl_q <= fpu_cfl;
+      end
+
+      // FP state (v5). fflags: OR of the flags of retired simple FP instructions (W) and of
+      // FP results (writeback buffer); a CSR write in W replaces fflags and frm. fpc_q counts
+      // the FP long instructions of each warp from X to the writeback buffer.
+      for (w = 0; w < NumWarps; w = w + 1) begin
+        fpc_q[w*FcW +: FcW] <= fpc_q[w*FcW +: FcW] +
+                               {{(FcW-1){1'b0}}, fp_issue && x_w == w[WarpW-1:0]} -
+                               {{(FcW-1){1'b0}}, llu_commit && wb_fp_q && wb_w_q == w[WarpW-1:0]};
+        if (!(start_i && !run_q)) begin
+          for (l = 0; l < NL; l = l + 1) begin
+            if (w_retire && w_csrw && w_w == w[WarpW-1:0] && w_act[l]) begin
+              frm_q[(w*NL + l)*3 +: 3] <= w_csrv[l*8 + 5 +: 3];
+              ffl_q[(w*NL + l)*5 +: 5] <= w_csrv[l*8 +: 5];
+            end else begin
+              ffl_q[(w*NL + l)*5 +: 5] <= ffl_q[(w*NL + l)*5 +: 5] |
+                {w_retire && w_fps && w_w == w[WarpW-1:0] && w_act[l] && w_fpnv[l], 4'd0} |
+                ((llu_commit && wb_fp_q && wb_w_q == w[WarpW-1:0] && wb_act_q[l]) ?
+                 wb_fl_q[l*5 +: 5] : 5'd0);
+            end
+          end
+        end
       end
     end
   end
@@ -950,8 +1215,8 @@ module mgpu_core #(
   endfunction
 
   // Stall causes in SPEC section 8 order: mem, dep, (wb = bubble), bar, idle.
-  wire waits_llu = !lsu_idle || sk_v_q || div_busy_q || wb_v_q ||
-                   ((wait_q | waitd_q | sb_wait) != {NumWarps{1'b0}});
+  wire waits_llu = !lsu_idle || !fpu_idle || sk_v_q || div_busy_q || wb_v_q ||
+                   ((wait_q | waitd_q | waitf_q | sb_wait) != {NumWarps{1'b0}});
   wire no_issue  = run_q && !issue && !bubble;
   wire no_dep    = no_issue && !waits_llu && (infl_q == {NumWarps{1'b0}});
   assign ev_issue_o     = w_retire;
@@ -963,6 +1228,34 @@ module mgpu_core #(
   assign ev_stall_bar_o = no_dep && (bar_q != {NumWarps{1'b0}});
   assign ev_idle_o      = no_dep && (bar_q == {NumWarps{1'b0}});
   assign ev_replay_o    = ev_replay_q;   // registered: X-stage logic stays off the counter path
+  assign ev_fpu_o       = !fpu_idle;
+
+`ifdef MGPU_PROBE
+  // Simulation-only diagnostics (MGPU_PROBE=1 in the environment of coretest): replay causes
+  // and skid-buffer, writeback and FPU waits, printed at each block end. Used to analyse
+  // SGEMM in v5 (docs/v5.md section 10.2).
+  integer pr_haz, pr_skid, pr_div, pr_fpu, pr_hazld, pr_hazfp, pr_skfe, pr_skslot, pr_wbv, pr_lcv;
+  initial begin pr_haz = 0; pr_skid = 0; pr_div = 0; pr_fpu = 0; pr_hazld = 0; pr_hazfp = 0;
+                pr_skfe = 0; pr_skslot = 0; pr_wbv = 0; pr_lcv = 0; end
+  always @(posedge clk_i) begin
+    if (sk_v_q && !lsu_rdy) pr_skfe = pr_skfe + 1;
+    if (sk_v_q && lsu_rdy && !lsu_rdy_ld && sk_load_q) pr_skslot = pr_skslot + 1;
+    if (wb_v_q && !llu_commit) pr_wbv = pr_wbv + 1;
+    if (lsu_cv && !take_lsu) pr_lcv = pr_lcv + 1;
+    if (x_v && !halt_q && x_haz) begin
+      pr_haz = pr_haz + 1;
+      if (d_fpl) pr_hazfp = pr_hazfp + 1;
+      if (d_load || d_store) pr_hazld = pr_hazld + 1;
+    end
+    if (x_go && x_mem && sk_v_q) pr_skid = pr_skid + 1;
+    if (x_go && d_dv && div_busy_q) pr_div = pr_div + 1;
+    if (x_go && d_fpl && !fpu_rdy) pr_fpu = pr_fpu + 1;
+    if (done_o && HasF != 0) $display("FPUPROBE starve=%0d back=%0d busy=%0d", g_fpu.u_fpu.pr_starve,
+                                      g_fpu.u_fpu.pr_back, g_fpu.u_fpu.pr_busy);
+    if (done_o) $display("PROBE haz=%0d (fp %0d, mem %0d) skid=%0d div=%0d fpu=%0d skfe=%0d skslot=%0d wbwait=%0d lsucv_wait=%0d",
+                         pr_haz, pr_hazfp, pr_hazld, pr_skid, pr_div, pr_fpu, pr_skfe, pr_skslot, pr_wbv, pr_lcv);
+  end
+`endif
 
 `ifdef FORMAL
   // Barrel rule (D-10): a warp is never issued while it has an instruction in flight.
@@ -988,13 +1281,17 @@ module mgpu_core #(
       end
       // The short LSU start equals the general one.
       assert (lsu_go_x == mem_start);
-      assert (x_sb_set == ((mem_start || x_park || div_start) && (d_load || d_div) && d_rd_we &&
-                           x_instr[11:7] != 5'd0));
+      assert (x_sb_set == ((mem_start || x_park || div_start || (x_go && d_fpl && fpu_rdy)) &&
+                           (d_ld || d_dv || d_fpl) && d_rd_we && x_instr[11:7] != 5'd0));
+      assert (fpu_go == (x_go && d_fpl && fpu_rdy));
+      assert (fp_issue == (x_go && (d_fpl || d_fpd) && (d_fpl ? fpu_rdy : !div_busy_q)));
       // v4 scoreboard: an instruction never proceeds with a pending source or destination;
       // a writeback clears only a pending bit; x0 is never pending.
       if (x_go) begin
         if (d_use1) assert (!sb_q[x_w*32 + x_instr[19:15]]);
         if (d_use2) assert (!sb_q[x_w*32 + x_instr[24:20]]);
+        if (d_use3) assert (!sb_q[x_w*32 + x_instr[31:27]]);
+        if (d_csrfp) assert (!fpc_nz[x_w]);
         if (d_rd_we) assert (!sb_q[x_w*32 + x_instr[11:7]]);
       end
       if (llu_commit && wb_we_q && wb_rd_q != 5'd0) assert (sb_q[wb_w_q*32 + wb_rd_q]);

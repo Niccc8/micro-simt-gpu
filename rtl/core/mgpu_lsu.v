@@ -1,5 +1,5 @@
 `default_nettype none
-// mgpu_lsu - Load-store unit: coalescer, L1 data cache and banked shared memory (v4).
+// mgpu_lsu - Load-store unit: coalescer, L1 data cache and banked shared memory (v4, v5).
 //
 // Purpose:     The front end runs one warp load, store or fence at a time (docs/v3.md section
 //              2): shared lanes first, one pass per two cycles over 8 banks (a load pass serves
@@ -10,6 +10,11 @@
 //              groups of a load, it takes the next instruction while the slot waits for its
 //              fills. A slot completes when all its reads are answered.
 //              L1: direct-mapped, write-through, no-write-allocate, update on a write hit.
+//              v5: Zaamo word AMOs on shared memory (amo_i, aop_i = funct5). An AMO holds a
+//              slot like a load. A pass serves one lane per bank (the lowest pending lane, as
+//              a store pass), so lanes with one address go in lane order. The pass reads the
+//              words; the next cycle gives the old values to the lanes and writes the new ones
+//              (2 cycles per pass).
 // Ports:       lat_i loads the front-end operands; go_i starts the operation (lat_i is then
 //              also high). rdy_o: the front end can take a store or fence now; rdy_ld_o: it can
 //              take a load (a slot is also free). The core starts at most one operation per
@@ -41,6 +46,8 @@ module mgpu_lsu #(
   input  wire                   go_i,
   input  wire                   load_i,
   input  wire                   store_i,
+  input  wire                   amo_i,        // v5: AMO (also load_i = 1)
+  input  wire [4:0]             aop_i,        // v5: AMO funct5
   input  wire [1:0]             size_i,
   input  wire                   uns_i,
   input  wire [NumLanes-1:0]    act_i,
@@ -90,7 +97,8 @@ module mgpu_lsu #(
   reg [NL*26-1:0] addr_q;
   reg [NL*32-1:0] sdata_q;
   reg [1:0]       size_q;
-  reg             load_q, store_q;
+  reg             load_q, store_q, amo_q;
+  reg  [4:0]      aop_q;
   reg [SlW-1:0]   cur_q;          // slot of the front-end load
 
   // Slots. Flat vectors indexed by slot (no part-selects of array words).
@@ -157,8 +165,9 @@ module mgpu_lsu #(
   // ---------------------------------------------------------------------------------------
   reg          first_q;
   reg [NL-1:0] shmask_q;
-  wire [NL-1:0] shp  = (state_q == S_RUN && !(shv_q && fin_arr)) ? (pend_q & shm_q)
-                                                                  : {NL{1'b0}};
+  reg          amo_wb_q;      // AMO write-back cycle: no pass (a read would see old data)
+  wire [NL-1:0] shp  = (state_q == S_RUN && !(shv_q && fin_arr) && !amo_wb_q) ? (pend_q & shm_q)
+                                                                               : {NL{1'b0}};
   wire          sh_fire = shp != {NL{1'b0}};
 
   reg [NL-1:0] served;
@@ -174,37 +183,73 @@ module mgpu_lsu #(
           lw   = word[j*12 +: 12];    // the last assignment is the lowest lane
           lead = 1'b0;
         end
-      served[i] = shp[i] && (store_q ? lead : lw == word[i*12 +: 12]);
+      served[i] = shp[i] && ((store_q || amo_q) ? lead : lw == word[i*12 +: 12]);
     end
   end
 
+  wire [255:0]     b_rdata;    // bank RAM read data (one cycle after the pass)
   reg [8*ShAw-1:0] b_addr;
   reg [8*4-1:0]    b_we;
   reg [8*32-1:0]   b_wdata;
+  reg [7:0]        b_en;      // the bank serves a lane in this pass
   integer b, l;
   always @(*) begin
     b_addr  = {8*ShAw{1'b0}};
     b_we    = 32'd0;
     b_wdata = 256'd0;
+    b_en    = 8'd0;
     for (b = 0; b < 8; b = b + 1)
       for (l = 0; l < NL; l = l + 1)
         if (served[l] && bank[l*3 +: 3] == b[2:0]) begin
           b_addr[b*ShAw +: ShAw] = b_addr[b*ShAw +: ShAw] | word[l*12 + 3 +: ShAw];
           b_wdata[b*32 +: 32]    = b_wdata[b*32 +: 32] | rep[l*32 +: 32];
+          b_en[b]                = 1'b1;
           if (store_q) b_we[b*4 +: 4] = b_we[b*4 +: 4] | bm[l*4 +: 4];
         end
   end
 
-  wire [255:0] b_rdata;
+  // AMO write back (v5): the pass registers the bank addresses, the lane operands and the
+  // operation; the next cycle combines them with the read words.
+  reg  [7:0]        amo_en_q;
+  reg  [8*ShAw-1:0] amo_addr_q;
+  reg  [8*32-1:0]   amo_src_q;
+  reg  [4:0]        amo_op_q;
+  reg  [8*32-1:0]   amo_new;
+  reg  [31:0]       ao, as;
+  reg  [32:0]       asum;     // add: old + src; min/max: old - src (sign- or zero-extended)
+  reg               alt;      // old < src
+  wire              a_add = amo_op_q == 5'b00000;
+  wire              a_sgn = !amo_op_q[3];          // amomin/amomax (10000, 10100) are signed
+  integer ab;
+  always @(*) begin
+    for (ab = 0; ab < 8; ab = ab + 1) begin
+      ao = b_rdata[ab*32 +: 32];
+      as = amo_src_q[ab*32 +: 32];
+      // One adder per bank serves amoadd and the four compares.
+      asum = a_add ? {1'b0, ao} + {1'b0, as}
+                   : {a_sgn && ao[31], ao} - {a_sgn && as[31], as};
+      alt  = asum[32];
+      case (amo_op_q)
+        5'b00001: amo_new[ab*32 +: 32] = as;                       // swap
+        5'b00000: amo_new[ab*32 +: 32] = asum[31:0];               // add
+        5'b00100: amo_new[ab*32 +: 32] = ao ^ as;                  // xor
+        5'b01100: amo_new[ab*32 +: 32] = ao & as;                  // and
+        5'b01000: amo_new[ab*32 +: 32] = ao | as;                  // or
+        default:  amo_new[ab*32 +: 32] = (alt ^ amo_op_q[2]) ? ao : as;   // min(u), max(u)
+      endcase
+    end
+  end
+
   genvar gb, gk;
   generate
   for (gb = 0; gb < 8; gb = gb + 1) begin : g_bank
     for (gk = 0; gk < 4; gk = gk + 1) begin : g_byte
+      // The write port serves store passes and AMO write backs (never in the same cycle).
       ram_sdp #(.Width(8), .Depth(ShWords)) u_ram (
         .clk_i   (clk_i),
-        .we_i    (sh_fire && b_we[gb*4 + gk]),
-        .waddr_i (b_addr[gb*ShAw +: ShAw]),
-        .wdata_i (b_wdata[gb*32 + gk*8 +: 8]),
+        .we_i    ((sh_fire && b_we[gb*4 + gk]) || (amo_wb_q && amo_en_q[gb])),
+        .waddr_i (amo_wb_q ? amo_addr_q[gb*ShAw +: ShAw] : b_addr[gb*ShAw +: ShAw]),
+        .wdata_i (amo_wb_q ? amo_new[gb*32 + gk*8 +: 8] : b_wdata[gb*32 + gk*8 +: 8]),
         .raddr_i (b_addr[gb*ShAw +: ShAw]),
         .rdata_o (b_rdata[gb*32 + gk*8 +: 8])
       );
@@ -388,10 +433,16 @@ module mgpu_lsu #(
   // ---------------------------------------------------------------------------------------
   // Control
   // ---------------------------------------------------------------------------------------
-  assign fin_run = (state_q == S_RUN) && pend_q == {NL{1'b0}} && !shv_q;
+  // fe_done: the front end has no lane left; it takes the next instruction now, also while
+  // the last shared-pass data goes to the slot (v5: a shared load takes 2 front-end cycles,
+  // not 3; the data cycle uses only slot fields and shmask_q). fin_run: also no pass data
+  // pending, so the slot can complete in this cycle; else it completes in the next cycle
+  // through s_fd, after its data is in s_res.
+  wire fe_done   = (state_q == S_RUN) && pend_q == {NL{1'b0}};
+  assign fin_run = fe_done && !shv_q;
   wire drained   = !req_v_q && fq_cnt == 3'd0;
   wire fin_fence = (state_q == S_FENCE) && drained;
-  assign rdy_o    = state_q == S_IDLE || fin_run || fin_fence;   // registered terms only
+  assign rdy_o    = state_q == S_IDLE || fe_done || fin_fence;   // registered terms only
   assign rdy_ld_o = rdy_o && any_free;
   assign idle_o   = state_q == S_IDLE && s_busy == {NS{1'b0}} && drained;
 
@@ -402,6 +453,7 @@ module mgpu_lsu #(
       state_q  <= S_IDLE;
       pend_q   <= {NL{1'b0}};
       shv_q    <= 1'b0;
+      amo_wb_q <= 1'b0;
       fb_v_q   <= 1'b0;
       req_v_q  <= 1'b0;
       fq_wp    <= 2'd0;
@@ -415,11 +467,11 @@ module mgpu_lsu #(
     end else begin
       if (lat_i) begin
         addr_q <= addr_i; shm_q <= shm_i; sdata_q <= sdata_i;
-        size_q <= size_i; load_q <= load_i; store_q <= store_i;
+        size_q <= size_i; load_q <= load_i; store_q <= store_i; amo_q <= amo_i; aop_q <= aop_i;
       end
-      if (fin_run || fin_fence) state_q <= S_IDLE;
+      if (fe_done || fin_fence) state_q <= S_IDLE;
       for (c = 0; c < NS; c = c + 1)
-        if (fin_run && load_q && cur_q == c[SlW-1:0]) s_fd[c] <= 1'b1;
+        if (fe_done && load_q && cur_q == c[SlW-1:0]) s_fd[c] <= 1'b1;
       if (go_i) begin
         first_q <= 1'b1;
         state_q <= (load_i || store_i) ? S_RUN : S_FENCE;
@@ -442,9 +494,14 @@ module mgpu_lsu #(
 
       // Shared pass. A read response that meets pass data waits in the fill buffer.
       shv_q <= sh_fire && load_q;
+      amo_wb_q <= sh_fire && amo_q;
       if (sh_fire) begin
-        shmask_q <= served;
-        first_q  <= 1'b0;
+        shmask_q   <= served;
+        first_q    <= 1'b0;
+        amo_en_q   <= b_en;
+        amo_addr_q <= b_addr;
+        amo_src_q  <= b_wdata;
+        amo_op_q   <= aop_q;
       end
       fb_v_q <= fin_arr && shv_q;
       if (fin_arr && shv_q) begin
@@ -528,6 +585,8 @@ module mgpu_lsu #(
       assert (!(fill && st_upd));                     // one L1 writer per cycle
       assert (!(fill && sh_ok));                      // one data source per cycle
       assert (!(fb_v_q && fin_arr));                  // the fill buffer is free in time
+      assert (!(amo_wb_q && sh_fire));                // v5: no pass in an AMO write back
+      if (amo_wb_q) assert (shv_q);                   // the old words go to the lanes
       if (state_q == S_IDLE) assert (pend_q == {NL{1'b0}} && !shv_q);
       if (fill) assert (s_busy[fill_slot] && s_rd[fill_slot*4 +: 4] != 4'd0);
       if (state_q != S_IDLE && state_q != S_FENCE && load_q) assert (s_busy[cur_q] && !s_fd[cur_q]);

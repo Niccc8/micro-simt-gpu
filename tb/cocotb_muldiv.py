@@ -1,6 +1,7 @@
 """RV32M unit tests against the ISA simulator's reference (mgpu_isa.mul_div).
 
-mul_random runs on top level mgpu_mul; div_random runs on top level mgpu_div.
+mul_random runs on top level mgpu_mul; div_random runs on top level mgpu_divsq (integer mode;
+the FP modes are checked against TestFloat: tb/fp/run_testfloat.sh).
 """
 import random
 
@@ -34,6 +35,8 @@ async def mul_random(dut, n: int = 100_000):
 async def div_random(dut, n: int = 20_000):
     """34-cycle latency; all four operations; division by zero and signed overflow."""
     dut.start_i.value = 0
+    dut.fp_i.value = 0
+    dut.rm_i.value = 0
     await start(dut, 10)
     for _ in range(n):
         a, b, f3 = operand(), operand(), random.randrange(4, 8)
@@ -50,6 +53,7 @@ async def div_random(dut, n: int = 20_000):
             await FallingEdge(dut.clk_i)
             cycles += 1
             assert cycles < 40, "divider did not finish"
+        assert not dut.busy_o.value, "busy_o must fall with done_o"
         exp = isa.mul_div(f3, a, b)
         got = int(dut.y_o.value)
         assert got == exp, f"div f3={f3} a={a:#x} b={b:#x}: got {got:#x} exp {exp:#x}"

@@ -22,6 +22,13 @@ def test_kernel_matches_numpy(name):
     assert stats.blocks == launch.gdim
 
 
+@pytest.mark.parametrize("name", list(M.FPK) if V >= 5 else [])
+def test_fp_kernel_matches_numpy(name):
+    launch = M.FPK[name](V)
+    outs, stats = M.run_isa(launch, V)
+    launch.check(outs)
+
+
 def test_alu_corners():
     assert isa.alu(0, True, 0, 1) == 0xFFFFFFFF                 # sub wraps
     assert isa.alu(5, True, 0x80000000, 31) == 0xFFFFFFFF       # sra fills sign

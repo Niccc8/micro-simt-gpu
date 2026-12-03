@@ -65,7 +65,7 @@ def run(top: str, module: str, parameters: dict | None = None, defines: dict | N
                              waves)).encode()).hexdigest()[:10]
     build_dir = BUILD / "sim" / f"{top}-{key}"
     runner = get_runner("verilator")
-    runner.build(sources=RTL + MODELS, includes=[str(ROOT / "rtl/common")], hdl_toplevel=top,
+    runner.build(sources=RTL + MODELS, includes=[str(ROOT / "rtl/common"), str(ROOT / "rtl/core")], hdl_toplevel=top,
                  parameters=parameters, defines=defines, build_dir=build_dir,
                  build_args=["-Wno-fatal", "-O3", "--x-assign", "fast", "--x-initial", "fast"],
                  waves=waves, always=False)

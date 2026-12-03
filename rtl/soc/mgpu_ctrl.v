@@ -59,9 +59,15 @@ module mgpu_ctrl #(
   input  wire        ev_txn_i,
   input  wire        ev_conf_i,
   input  wire        ev_stall_bar_i,
+  input  wire        ev_fpu_i,           // v5: FPU busy
+  // v5 scan-out: 0x030 vga_ctrl {en}, 0x034 framebuffer address (GLOBAL byte address,
+  // 16-byte aligned), 0x038 frame count (read only, +1 per frame at vertical sync).
+  output reg         vga_en_o,
+  output wire [21:0] fb_line_o,
+  input  wire        frame_i,
   output wire [2:0]  status_o
 );
-  localparam integer NumCnt = 17;
+  localparam integer NumCnt = 18;
   localparam [4:0] CAUSE_CONFIG = 5'd31;
 
   reg        busy_q, done_q, fault_q;
@@ -70,6 +76,8 @@ module mgpu_ctrl #(
   reg [31:0] fault_pc_q, fault_bid_q;
   reg [7:0]  fault_slot_q;
   reg [NumCnt*40-1:0] cnt_q;
+  reg [31:0] fb_q, frames_q;
+  assign fb_line_o = fb_q[25:4];
 
   assign status_o = {fault_q, done_q, busy_q};
   assign entry_o  = entry_q[ImemAw+1:2];
@@ -94,6 +102,9 @@ module mgpu_ctrl #(
       12'h024: rd = fault_pc_q;
       12'h028: rd = {24'd0, fault_slot_q};
       12'h02C: rd = fault_bid_q;
+      12'h030: rd = {31'd0, vga_en_o};
+      12'h034: rd = fb_q;
+      12'h038: rd = frames_q;
       default: begin
         rd = 32'd0;
         if (bus_addr_i[11:8] == 4'h1 && {27'd0, bus_addr_i[7:3]} < NumCnt)
@@ -111,7 +122,11 @@ module mgpu_ctrl #(
       fault_q      <= 1'b0;
       core_start_o <= 1'b0;
       cnt_q        <= {NumCnt*40{1'b0}};
+      vga_en_o     <= 1'b0;
+      fb_q         <= 32'd0;
+      frames_q     <= 32'd0;
     end else begin
+      if (frame_i) frames_q <= frames_q + 32'd1;
       bus_ack_o    <= bus_req_i && !bus_ack_o;
       bus_rdata_o  <= rd;
       core_start_o <= 1'b0;
@@ -122,6 +137,8 @@ module mgpu_ctrl #(
           12'h014: argp_o  <= bus_wdata_i;
           12'h018: bdim_o  <= bus_wdata_i;
           12'h01C: gdim_o  <= bus_wdata_i;
+          12'h030: vga_en_o <= bus_wdata_i[0];
+          12'h034: fb_q    <= bus_wdata_i;
           default: ;
         endcase
       end
@@ -177,6 +194,7 @@ module mgpu_ctrl #(
         cnt_q[14*40 +: 40] <= cnt_q[14*40 +: 40] + {39'd0, ev_txn_i};
         cnt_q[15*40 +: 40] <= cnt_q[15*40 +: 40] + {39'd0, ev_conf_i};
         cnt_q[16*40 +: 40] <= cnt_q[16*40 +: 40] + {39'd0, ev_stall_bar_i};
+        cnt_q[17*40 +: 40] <= cnt_q[17*40 +: 40] + {39'd0, ev_fpu_i};
       end
     end
   end

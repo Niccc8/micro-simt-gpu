@@ -31,10 +31,11 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "isa-sim")]
 CTRL = 0xF000_0000
 REG = {"id": 0x000, "version": 0x004, "ctrl": 0x008, "status": 0x00C, "entry": 0x010,
        "argp": 0x014, "bdim": 0x018, "gdim": 0x01C, "fault_cause": 0x020, "fault_pc": 0x024,
-       "fault_slot": 0x028, "fault_bid": 0x02C}
+       "fault_slot": 0x028, "fault_bid": 0x02C, "vga_ctrl": 0x030, "fb": 0x034,
+       "frames": 0x038}
 COUNTERS = ["cycles", "issued", "lanes", "mem_wait", "dram_rd_bytes", "dram_wr_bytes",
             "blocks", "stall_mem", "stall_dep", "stall_wb", "idle", "replays",
-            "l1_hit", "l1_miss", "txn", "bank_conf", "stall_bar"]
+            "l1_hit", "l1_miss", "txn", "bank_conf", "stall_bar", "fpu_busy"]
 MAX_WORDS = 256      # words per command: keeps each command short on the JTAG link
 
 
@@ -172,9 +173,47 @@ def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int) -
         w.writerow(row)
 
 
+def demo(g: "MGPU", a) -> None:
+    """v5 3D demo: render --frames frames of the rotating torus (mgpulib.gfx3d) into two
+    framebuffers in turn and show each with the scan-out. Prints and logs the kernel time per
+    frame (cycle counters) and the wall-clock rate (includes the JTAG host link)."""
+    import mgpulib as M
+    import numpy as np
+    first = M.gfx3d(a.version, 0.0)
+    img = M.load_elf(first.elf)
+    g.write(0, img.imem[:(img.text_bytes + 3) // 4])
+    for addr, data in img.segments + first.inputs:
+        g.write_bytes(addr, data)
+    fb = [first.meta["fb"], first.meta["fb"] + 2 * M.GFX_W * M.GFX_H]
+    g.set_reg("vga_ctrl", 1)
+    cycles, t0, f0 = [], time.time(), g.reg("frames")
+    for n in range(a.frames):
+        launch = M.gfx3d(a.version, 0.05 * n)
+        total = 0
+        for args, bdim, gdim in launch.launches():
+            args = bytearray(args)
+            args[4 * 8:4 * 9] = (fb[n & 1]).to_bytes(4, "little")    # gfx_args_t.fb
+            g.write_bytes(launch.argp, bytes(args))
+            st = g.launch(launch.entry, launch.argp, bdim, gdim)
+            if st & 0b100:
+                raise RuntimeError(f"frame {n}: fault {g.reg('fault_cause')}")
+            total += g.counters()["cycles"]
+        g.set_reg("fb", fb[n & 1])
+        cycles.append(total)
+    wall = time.time() - t0
+    shown = g.reg("frames") - f0
+    med = float(np.median(cycles))
+    print(f"demo: {a.frames} frames, kernel {med:.0f} cycles/frame median "
+          f"({a.clk_mhz * 1e6 / med:.1f} frames/s at {a.clk_mhz} MHz), wall {a.frames / wall:.2f} "
+          f"frames/s, {shown} VGA frames shown")
+    log_board(a.version, "gfx3d_demo", {"status": 2, "counters": {"cycles": int(med)}},
+              a.clk_mhz, a.seed)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("cmd", choices=["id", "memtest", "run"])
+    ap.add_argument("cmd", choices=["id", "memtest", "run", "demo"])
+    ap.add_argument("--frames", type=int, default=60, help="demo: frames to render")
     ap.add_argument("kernel", nargs="?")
     ap.add_argument("--version", type=int, default=int(os.environ.get("MGPU_VERSION", "0")))
     ap.add_argument("--words", type=int, default=4096)
@@ -197,9 +236,11 @@ def main() -> None:
         print(f"memtest seed={a.seed}: {a.words} words, {len(bad)} errors, "
               f"{time.time() - t:.1f} s" + (f", first bad index {bad[0]}" if bad else ""))
         sys.exit(1 if bad else 0)
+    elif a.cmd == "demo":
+        demo(g, a)
     else:
         import mgpulib as M
-        table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS}
+        table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS, **M.FPK}
         launch = table[a.kernel](a.version)
         res = g.run(launch, a.version, a.reconv)
         # Every IPDOM run carries the scheme in its name, so it never replaces a MinSP-PC row.

@@ -13,11 +13,19 @@ It follows the same rules as the RTL where the rules are visible in a trace:
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
   - v3+: SHARED window (16 KB per core, kept from block to block), interleaved LOCAL stacks
     (D-23), and `bar`: a warp at a barrier waits until every warp with live threads is at one.
+  - v5+: Zfinx single precision (SoftFloat 3e through fpref.py), per-thread fflags and frm
+    (0 at block start), writable FP CSRs. An invalid frm with dynamic rounding is an illegal
+    instruction of the lowest such lane, checked right after the decode check.
+  - v5+: Zaamo word AMOs on SHARED addresses only (D-15; other regions: store/AMO access
+    fault, misaligned: store/AMO misaligned). The lanes of a warp apply in lane order; rd gets
+    the old value. The trace shows an AMO like a load (rd and the old value).
   - Trace line per active lane: "bid tid pc rd wdata saddr ssize sdata".
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+import fpref
 
 MASK = 0xFFFF_FFFF
 IMEM_WORDS = 2048
@@ -30,11 +38,24 @@ SHARED_BYTES = 16 << 10     # stored after the SDRAM bytes in Machine.mem
 
 CSR_TID, CSR_BID, CSR_BDIM, CSR_GDIM, CSR_ARGP = 0xCC0, 0xCC1, 0xCC2, 0xCC3, 0xCC4
 CSR_LANE, CSR_WARP, CSR_CORE, CSR_SP0 = 0xCC5, 0xCC6, 0xCC7, 0xCC8
+CSR_FFLAGS, CSR_FRM, CSR_FCSR = 0x001, 0x002, 0x003
 
 FETCH_MISALIGNED, FETCH_ACCESS, ILLEGAL, BREAKPOINT = 0, 1, 2, 3
 LOAD_MISALIGNED, LOAD_ACCESS, STORE_MISALIGNED, STORE_ACCESS = 4, 5, 6, 7
 ECALL, DIVERGENCE, STACK_OVERFLOW, CONFIG = 8, 24, 25, 31
 LINK_REGS = (1, 5)          # RISC-V return-address-stack hint registers
+# Zaamo funct5 -> function of (old, rs2) (v5).
+AMO_OPS = {
+    0b00001: lambda o, v: v,                                            # amoswap
+    0b00000: lambda o, v: (o + v) & MASK,                               # amoadd
+    0b00100: lambda o, v: o ^ v,                                        # amoxor
+    0b01100: lambda o, v: o & v,                                        # amoand
+    0b01000: lambda o, v: o | v,                                        # amoor
+    0b10000: lambda o, v: o if s32(o) <= s32(v) else v,                 # amomin
+    0b10100: lambda o, v: o if s32(o) >= s32(v) else v,                 # amomax
+    0b11000: lambda o, v: min(o, v),                                    # amominu
+    0b11100: lambda o, v: max(o, v),                                    # amomaxu
+}
 IPDOM_DEPTH = 8             # stack entries per warp, base entry included (= RTL IpdomDepth)
 
 
@@ -69,6 +90,16 @@ class Config:
     def has_mem3(self) -> bool:
         """v3 memory system: SHARED, interleaved stacks, bar."""
         return self.version >= 3
+
+    @property
+    def has_f(self) -> bool:
+        """v5: Zfinx FP32."""
+        return self.version >= 5
+
+    @property
+    def has_a(self) -> bool:
+        """v5: Zaamo atomics on shared memory."""
+        return self.version >= 5
 
     @property
     def local_bytes(self) -> int:
@@ -113,8 +144,8 @@ def translate(cfg: Config, addr: int) -> int | None:
 class Decoded:
     """Fields of one instruction. Built once per IMEM word and cached."""
 
-    __slots__ = ("word", "opc", "rd", "rs1", "rs2", "f3", "f7", "imm", "kind", "illegal",
-                 "csr")
+    __slots__ = ("word", "opc", "rd", "rs1", "rs2", "rs3", "f3", "f7", "imm", "kind", "illegal",
+                 "csr", "fop")
 
     def __init__(self, word: int, cfg: Config):
         self.word = word
@@ -123,7 +154,9 @@ class Decoded:
         self.f3 = (word >> 12) & 7
         self.rs1 = (word >> 15) & 31
         self.rs2 = (word >> 20) & 31
+        self.rs3 = word >> 27
         self.f7 = word >> 25
+        self.fop = 0
         self.csr = word >> 20
         self.imm = 0
         self.kind = "illegal"
@@ -162,6 +195,9 @@ class Decoded:
         elif opc == 0b01100:                                 # OP
             self.kind = "op"
             ok = f7 == 0 or (f7 == 0x20 and f3 in (0, 5)) or (f7 == 1 and cfg.has_m)
+        elif cfg.has_a and opc == 0b01011:                  # AMO (Zaamo, word)
+            self.kind, self.fop = "amo", f7 >> 2
+            ok = f3 == 2 and self.fop in AMO_OPS
         elif opc == 0b00011:                                 # MISC-MEM
             self.kind, ok = "fence", f3 in (0, 1)
         elif opc == 0b11100:                                 # SYSTEM
@@ -172,7 +208,29 @@ class Decoded:
                     self.kind, ok = "ebreak", True
             else:
                 self.kind = "csr"
-                ok = bool(f3 & 2) and self.rs1 == 0 and CSR_TID <= self.csr <= CSR_SP0
+                ro = bool(f3 & 2) and self.rs1 == 0 and CSR_TID <= self.csr <= CSR_SP0
+                fpc = cfg.has_f and self.csr in (CSR_FFLAGS, CSR_FRM, CSR_FCSR) and f3 != 4
+                ok = ro or fpc
+        elif cfg.has_f and opc >> 2 == 0b100:               # R4: fmadd fmsub fnmsub fnmadd
+            self.kind, self.fop = "fpl", fpref.MADD + (opc & 3)
+            ok = f7 & 3 == 0 and f3 not in (5, 6)
+        elif cfg.has_f and opc == 0b10100:                  # OP-FP (Zfinx, single)
+            f5, rs2, rm_ok = f7 >> 2, self.rs2, f3 not in (5, 6)
+            if f7 & 3:
+                pass
+            elif f5 in (0, 1, 2):
+                self.kind, self.fop, ok = "fpl", (fpref.ADD, fpref.SUB, fpref.MUL)[f5], rm_ok
+            elif f5 == 0b00011:
+                self.kind, self.fop, ok = "fpd", fpref.DIV, rm_ok
+            elif f5 == 0b01011 and rs2 == 0:
+                self.kind, self.fop, ok = "fpd", fpref.SQRT, rm_ok
+            elif f5 == 0b11000 and rs2 in (0, 1):
+                self.kind, self.fop, ok = "fpl", (fpref.F2I, fpref.F2UI)[rs2], rm_ok
+            elif f5 == 0b11010 and rs2 in (0, 1):
+                self.kind, self.fop, ok = "fpl", (fpref.I2F, fpref.UI2F)[rs2], rm_ok
+            elif (f5 == 0b00100 and f3 in (0, 1, 2)) or (f5 == 0b00101 and f3 in (0, 1)) or \
+                    (f5 == 0b10100 and f3 in (0, 1, 2)) or (f5 == 0b11100 and f3 == 1 and rs2 == 0):
+                self.kind, ok = "fps", True
         elif opc == 0b00010:                                 # custom-0
             fields_zero = f7 == 0 and self.rd == 0 and self.rs1 == 0 and self.rs2 == 0
             if f3 == 0 and fields_zero:
@@ -251,6 +309,8 @@ class BlockState:
         self.pcs = [entry] * nt
         self.depth = [0] * nt
         self.live = [t < bdim for t in range(nt)]
+        self.fflags = [0] * nt
+        self.frm = [0] * nt
         self.stack: list = []
         self.at_bar: list = []
 
@@ -383,6 +443,10 @@ class Machine:
 
         if d.illegal:
             fault(ILLEGAL)
+        if d.kind in ("fpl", "fpd") and d.f3 == 7:
+            for lane in act:                      # lowest lane with an invalid dynamic mode
+                if st.frm[base + lane] > 4:
+                    fault(ILLEGAL, lane)
         if d.kind == "ecall":
             fault(ECALL)
         if d.kind == "ebreak":
@@ -392,6 +456,8 @@ class Machine:
         stores: dict[int, tuple[int, int, int]] = {}
         npc: dict[int, int] = {}
         taken: dict[int, bool] = {}
+        fpfl: dict[int, int] = {}                 # FP flags of each lane (v5)
+        csrw: dict[int, tuple[int, int]] = {}     # new (frm, fflags) of each lane (v5)
         mem_fault = None
         for lane in act:
             r = st.regs[base + lane]
@@ -419,8 +485,33 @@ class Machine:
                     results[lane] = mul_div(d.f3, a, b)
                 else:
                     results[lane] = alu(d.f3, bool(d.f7 & 0x20), a, b)
+            elif k == "csr" and d.csr in (CSR_FFLAGS, CSR_FRM, CSR_FCSR):
+                t = base + lane
+                ffl, frm = st.fflags[t], st.frm[t]
+                old = {CSR_FFLAGS: ffl, CSR_FRM: frm, CSR_FCSR: (frm << 5) | ffl}[d.csr]
+                src = d.rs1 if d.f3 & 4 else a
+                new = (src, old | src, old & ~src)[(d.f3 & 3) - 1] & 0xFF
+                if d.csr == CSR_FFLAGS:
+                    csrw[lane] = (frm, new & 31)
+                elif d.csr == CSR_FRM:
+                    csrw[lane] = (new & 7, ffl)
+                else:
+                    csrw[lane] = (new >> 5, new & 31)
+                results[lane] = old
             elif k == "csr":
                 results[lane] = self._csr(d.csr, warp, lane, bid, bdim, gdim, argp)
+            elif k in ("fpl", "fpd"):
+                rm = st.frm[base + lane] if d.f3 == 7 else d.f3
+                results[lane], fpfl[lane] = fpref.op(d.fop, a, b, r[d.rs3], rm)
+            elif k == "fps":
+                results[lane], fpfl[lane] = fpref.simple(d.f7 >> 2, d.f3 & 3, a, b)
+            elif k == "amo":
+                phys = translate(cfg, a)
+                mis = bool(a & 3)
+                if mem_fault is None and (mis or phys is None or phys < SDRAM_BYTES):
+                    mem_fault = (STORE_MISALIGNED if mis else STORE_ACCESS, lane)
+                results[lane] = (a, phys)
+                stores[lane] = (a, phys, b)
             elif k in ("load", "store"):
                 addr = (a + d.imm) & MASK
                 size = d.f3 & 3
@@ -473,6 +564,11 @@ class Machine:
                 raw = int.from_bytes(self.mem[phys:phys + (1 << size)], "little")
                 val = raw if d.f3 & 4 else sext(raw, 8 << size) & MASK
                 results[lane] = val
+            if d.kind == "amo":                    # lane order: later lanes see the update
+                addr, phys, data = stores[lane]
+                old = int.from_bytes(self.mem[phys:phys + 4], "little")
+                self.mem[phys:phys + 4] = AMO_OPS[d.fop](old, data).to_bytes(4, "little")
+                results[lane] = old
             if d.kind == "store":
                 addr, phys, data = stores[lane]
                 nbytes = 1 << size
@@ -482,6 +578,10 @@ class Machine:
             if lane in results and d.rd != 0:
                 st.regs[t][d.rd] = results[lane] & MASK
                 rd_print, wval = d.rd, results[lane] & MASK
+            if lane in fpfl:
+                st.fflags[t] |= fpfl[lane]
+            if lane in csrw:
+                st.frm[t], st.fflags[t] = csrw[lane]
             st.pcs[t] = npc[lane]
             st.depth[t] = min(15, max(0, st.depth[t] + dd))
             if d.kind == "exit":

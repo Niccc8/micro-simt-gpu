@@ -76,7 +76,7 @@ Sources are listed at the end with the date they were read.
 - **Choice:** One write per lane per cycle. Fixed-latency results own their writeback slot (reserved at issue). Variable-latency results (loads, divide, AMO) wait in a small queue and use free slots.
 - **Reason:** Smallest correct design. The stall cost is measured as a stall cause.
 
-### D-12 Third source operand for R4 FP instructions
+### D-12 Third source operand for R4 FP instructions (replaced by D-46)
 - **Options:** (a) third RF copy (+8 M9K); (b) read rs3 in a second cycle.
 - **Choice:** (b). FP is half rate, so the second issue cycle is free.
 - **Reason:** No extra M9K. No loss of peak FP throughput.
@@ -267,6 +267,47 @@ Sources are listed at the end with the date they were read.
 - **Measurement [sim], 4 slots:** round-robin is as fast or faster on every kernel of the ablation, for example matmul_n 599,766 (RR) against 663,655 cycles (GTO), matmul_t 257,055 against 295,875. In the IPC-against-warps sweep, GTO is slightly faster only for matmul_g with 5 to 7 warps (for example 71,630 against 75,430 cycles with 7 warps).
 - **Choice:** `Sched = 0` (round-robin) is the default; GTO stays as `Sched = 1` for the ablation.
 - **Reason:** The barrel rule already stops a warp from issuing twice in a row, so "greedy" cannot keep one warp running. Oldest-first then lets warp 0 take most LSU starts, while round-robin spreads the misses of all warps evenly over time.
+
+### D-46 Third register-file read port for rs3 (v5, replaces D-12)
+- **Context:** D-12 planned a second issue cycle to read rs3 of fmadd and the other R4 instructions. v5 sends FP instructions to an FPU with a queue (D-47), so the issue slot is not free: a second issue is a lost slot for another warp, and it needs extra control.
+- **Choice:** A third RAM copy per lane (8 M9K) gives rs3 in the same cycle as rs1 and rs2.
+- **Reason:** M9K blocks are plentiful (v4 used 64 of 182); logic elements are not.
+
+### D-47 FPU queues in block RAM (v5)
+- **Choice:** X writes one whole warp instruction (3 operands × 8 lanes and 8 rounding modes, 792 bits, and its control fields) into an input queue in M9K. 4 FMA units read it one half warp per cycle. Results go to an output queue in M9K. A full input queue replays the instruction.
+- **Measurement [sim]:** tiled SGEMM 125,495 cycles with 8 entries, 123,517 with 16, 121,146 with 32, 120,301 with 64. The control fields live in the queue RAM, so 64 entries cost no logic.
+- **Reason:** All warps run the same code, so FMAs come in bursts from many warps. Without a queue, most of them would replay.
+
+### D-48 Divide and square root units (v5)
+- **First build:** one unit per lane for RV32M divides, fdiv.s and fsqrt.s, sharing the subtractor and registers: 1,022 LEs per lane, 8,190 in all [synth]; the whole design reached 48,905 LEs (98 %).
+- **Choice:** an integer divider per lane as in v1 (`mgpu_divsq`, HasFp = 0) and one FP-only unit (HasInt = 0) for the warp. For fdiv.s and fsqrt.s the lane dividers hold the raw operands; a sequencer runs the active lanes one after another through the FP unit and writes each result back.
+- **Cost:** a warp fdiv.s takes about 8 × 37 cycles. Kernels use few divides (graphics: one per vertex).
+- **Reason:** area; the FP datapath is the one that TestFloat checked.
+
+### D-49 Kernel ABI: s1–s11 are caller-saved (v5)
+- **Context:** A kernel prologue saved up to 12 callee-saved registers on the stack. A stack store writes through to SDRAM, and its reload misses the L1 (no write allocate). crt0 uses no register after the kernel returns.
+- **Choice:** v5 kernels are built with `-fcall-used-s1` … `-fcall-used-s11`. (s0 is the frame pointer; GCC does not allow the flag for it.) v0–v4 builds keep the standard flags, so their numbers stay reproducible.
+- **Measurement [sim]:** first tiled SGEMM: 166,068 → 153,418 cycles.
+
+### D-50 LSU front end free in the shared data cycle (v5)
+- **Choice:** The front end takes the next instruction in the cycle in which the last shared pass gives its data, not one cycle later. The data cycle uses only slot fields; the slot completes one cycle later through `s_fd`.
+- **Measurement [sim]:** a shared load takes 2 front-end cycles instead of 3. Tiled SGEMM: compute phase 2 % faster, whole kernel 0.3 %. The LSU proof (depth 40) passes.
+
+### D-51 AMO datapath in the LSU (v5)
+- **Choice:** An AMO pass serves one lane per bank (the lowest pending lane), reads the 8 bank words, and writes the new words in the next cycle (no pass in that cycle). One 33-bit adder per bank serves amoadd and the four compares (sign- or zero-extended operands).
+- **Cost [synth]:** LSU 7,974 LEs before AMOs, 11,377 with them. The shared adder did not change the total (11,440 in the final build), so most of the cost is in the bank write-port multiplexers (store or AMO write back, 32 byte RAMs) and the AMO operand registers. v6 area work (docs/v6.md).
+- **Test rule:** random programs use AMO words that only one warp touches. The lane order inside a warp is defined; the order between warps depends on timing, so a word of several warps would give old values that differ between the RTL and the ISA simulator.
+
+### D-52 VGA scan-out in the core clock domain (v5)
+- **Choice:** A pixel enable every 2 cycles of the 50 MHz clock: 25.0 MHz, 640 × 480 at 59.5 Hz (VGA nominal: 25.175 MHz, 59.94 Hz; monitors accept both). No second clock and no clock-domain crossing.
+- **Arbiter:** the scan-out is a third client of mem_arb. rr_arb needs a power-of-two client count, so mem_arb has 4 clients, one unused. (With 3, the round-robin search skipped client 2 after its first grant; the scan-out test found it.)
+- **Reason:** One clock domain keeps the design simple. v6 may change the core clock (docs/v6.md); the scan-out then needs its own pixel clock.
+
+### D-53 3D demo: fixed-point rasterizer (v5)
+- **First build:** floating-point planes stepped per pixel. Each step is an FP add that waits for the previous one through the FPU (about 12 cycles); the raster ran at IPC 0.6; frame 1,958,126 cycles (25.5 frames/s) [sim].
+- **Choice:** gfx_setup snaps the vertices to 1/16 pixel and makes integer edge functions and fixed-point planes (depth 2^24, intensity 2^20); the raster loop is integer only. Integer edges on snapped vertices are exact: no gaps between triangles.
+- **Measurement [sim]:** 1,513,918 cycles per frame (33.0 frames/s).
+- **Binning order:** pass 2 runs in one warp, so the list order (which decides depth ties) does not depend on timing.
 
 ---
 

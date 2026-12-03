@@ -22,6 +22,8 @@ localparam [4:0] OPC_BRANCH   = 5'b11000;
 localparam [4:0] OPC_JALR     = 5'b11001;
 localparam [4:0] OPC_JAL      = 5'b11011;
 localparam [4:0] OPC_SYSTEM   = 5'b11100;
+localparam [4:0] OPC_MADD     = 5'b10000;   // R4: fmadd, fmsub, fnmsub, fnmadd (10000-10011)
+localparam [4:0] OPC_OP_FP    = 5'b10100;
 
 // ALU operations. Bit 3 selects SUB/SRA, as funct7[5] does in the encoding.
 localparam [3:0] ALU_ADD  = 4'b0000;
@@ -40,6 +42,11 @@ localparam [1:0] RES_ALU  = 2'd0;
 localparam [1:0] RES_LINK = 2'd1;  // pc + 4 for jal/jalr
 localparam [1:0] RES_CSR  = 2'd2;
 localparam [1:0] RES_MEM  = 2'd3;
+
+// FP CSRs (v5, Zfinx): per thread, read and write.
+localparam [11:0] CSR_FFLAGS = 12'h001;
+localparam [11:0] CSR_FRM    = 12'h002;
+localparam [11:0] CSR_FCSR   = 12'h003;
 
 // MGPU CSRs (custom user read-only range 0xCC0-0xCFF).
 localparam [11:0] CSR_TID  = 12'hCC0;

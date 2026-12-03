@@ -77,6 +77,8 @@ def collect_sim(tools: dict) -> None:
                  for r in ("minsp", "ipdom")]
     if VERSION >= 3:
         runs += [(name, fn, "minsp", name) for name, fn in M.MEMSYS.items()]
+    if VERSION >= 5:
+        runs += [(name, fn, "minsp", name) for name, fn in M.FPK.items()]
     runs = [(n, f, r, lab, {}) for n, f, r, lab in runs]
     if "--phases" in sys.argv:
         # saxpy_gs at 13 refresh phases: idle cycles before the launch, over one refresh
@@ -130,6 +132,14 @@ def collect_sim(tools: dict) -> None:
                                                   "stall_bar")},
                      "dram_pct_peak": round(100 * (c["dram_rd_bytes"] + c["dram_wr_bytes"])
                                             / (2 * cyc), 2),
+                     # v5: FPU busy cycles; FP peak = 4 FMA units x 2 FLOP per cycle; histogram
+                     # elements per cycle; frames/s of the 3D demo at the clock.
+                     "fpu_busy": c.get("fpu_busy", ""),
+                     "fp_peak_pct": round(100 * launch.meta["flop"] / (8 * cyc), 2)
+                     if "flop" in launch.meta else "",
+                     "elem_per_cycle": round(launch.meta["elements"] / cyc, 4)
+                     if "elements" in launch.meta else "",
+                     "fps_at_clk": round(CLK_MHZ * 1e6 / cyc, 2) if name == "gfx3d" else "",
                      "source": "sim"})
         print(f"{label}: {cyc} cycles, {cyc / iss:.2f} cycles/instr, "
               f"SIMT efficiency {c['lanes'] / (8 * iss):.3f}")
@@ -185,8 +195,28 @@ def collect_synth(tools: dict) -> None:
         print({k: r[k] for k in ("tool", "top", "le", "m9k", "fmax_mhz", "lut_yosys")})
 
 
+def collect_testfloat(tools: dict) -> None:
+    """results/v<N>/testfloat.csv from the last tb/fp/run_testfloat.sh run (all units)."""
+    txt = Path(os.environ.get("MGPU_BUILD", Path.home() / "mgpu-build")) / "fp" / "testfloat.txt"
+    tf = sh([str(Path.home() / "tools/berkeley-testfloat-3/build/Linux-x86_64-GCC/testfloat_gen"),
+             "-help"])
+    rows = []
+    base = base_row(tools)        # one time stamp for the whole run (report.py groups by it)
+    for line in txt.read_text().splitlines():
+        unit, op, rm, n, err = line.split()[:5]
+        rows.append({**base, "testfloat": "3e (RISC-V specialization)" if tf else "n/a",
+                     "unit": unit, "op": op, "rm": rm, "vectors": n, "errors": err,
+                     "source": "sim"})
+    append(OUT / "testfloat.csv", rows)
+    print(f"testfloat: {len(rows)} runs, {sum(int(r['vectors']) for r in rows)} vectors, "
+          f"{sum(int(r['errors']) for r in rows)} errors")
+
+
 if __name__ == "__main__":
     tools = tool_versions()
+    if "--testfloat" in sys.argv:
+        collect_testfloat(tools)
+        sys.exit(0)
     if "--no-sim" not in sys.argv:
         collect_sim(tools)
     if "--no-synth" not in sys.argv:

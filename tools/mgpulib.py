@@ -43,7 +43,10 @@ def build_kernel(src: str | Path, version: int, extra: list[str] | None = None) 
             raise FileNotFoundError(f"{out}: build the kernels in WSL first")
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [GCC, f"-march={MARCH[version]}", "-mabi=ilp32", "-O2", "-mno-relax",
+    # v5 (D-49): crt0 needs no register after the kernel returns, so s1-s11 are caller-saved
+    # and the kernel prologue saves none of them (each save is a stack store and a reload).
+    abi = [f"-fcall-used-s{i}" for i in range(1, 12)] if version >= 5 else []
+    cmd = [GCC, f"-march={MARCH[version]}", "-mabi=ilp32", "-O2", "-mno-relax", *abi,
            "-nostdlib", "-ffreestanding", "-fno-tree-loop-distribute-patterns",
            "-I", str(ROOT / "sw/include"), "-T", str(ROOT / "sw/link.ld"),
            str(ROOT / "sw/crt0.S"), str(src), "-lgcc", "-o", str(out)] + (extra or [])
@@ -139,6 +142,17 @@ def _expect(name: str, got: np.ndarray, ref: np.ndarray) -> None:
         bad = np.flatnonzero(got.ravel() != ref.ravel())
         i = int(bad[0])
         raise AssertionError(f"{name}: {len(bad)} mismatches; first at {i}: "
+                             f"got {got.ravel()[i]} expected {ref.ravel()[i]}")
+
+
+def _expect_close(name: str, got: np.ndarray, ref: np.ndarray, rtol: float, atol: float) -> None:
+    """FP outputs against a float64 NumPy reference. Bit exactness is the job of the trace
+    comparison with the ISA simulator (SoftFloat); this check catches wrong kernels."""
+    bad = np.flatnonzero(~np.isclose(got.ravel().astype(np.float64), ref.ravel(), rtol=rtol,
+                                     atol=atol))
+    if len(bad):
+        i = int(bad[0])
+        raise AssertionError(f"{name}: {len(bad)} values outside the tolerance; first at {i}: "
                              f"got {got.ravel()[i]} expected {ref.ravel()[i]}")
 
 
@@ -385,6 +399,198 @@ MEMSYS = {"saxpy_gs": saxpy_gs, "matmul_n": matmul_n, "matmul_t": matmul_t,
           "reduce": reduce_sum,
           **{f"shstride_{s}": (lambda v, s=s: shstride(v, stride=s))
              for s in (1, 2, 3, 4, 5, 6, 7, 8, 9, 16)}}
+
+
+def _sgemm(version: int, kernel: str, n: int, seed: int) -> Launch:
+    log2n = n.bit_length() - 1
+    assert 1 << log2n == n
+    rng = np.random.default_rng(seed)
+    a = rng.uniform(-1, 1, (n, n)).astype(np.float32)
+    b = rng.uniform(-1, 1, (n, n)).astype(np.float32)
+    heap = Heap()
+    aa, ba, ca = heap.put(a), heap.put(b), heap.zeros(4 * n * n)
+    ref = a.astype(np.float64) @ b.astype(np.float64)
+
+    def check(out):
+        _expect_close(f"{kernel}.c", np.frombuffer(out["c"], np.float32).reshape(n, n), ref,
+                      rtol=1e-4, atol=1e-4)
+
+    tiled = kernel == "sgemm_t"
+    return Launch(kernel, build_kernel(f"sw/kernels/{kernel}.c", version), 64,
+                  (n // 32) ** 2 if tiled else n * n // 64,
+                  heap.items + [(ARGS_ADDR, args_bytes(aa, ba, ca, log2n))],
+                  {"c": (ca, 4 * n * n)}, check, meta={"n": n, "flop": 2 * n ** 3})
+
+
+def sgemm_n(version: int, n: int = 64, seed: int = 8) -> Launch:
+    """Naive SGEMM: one thread per element, one fmadd.s per k step (v5)."""
+    return _sgemm(version, "sgemm_n", n, seed)
+
+
+def sgemm_t(version: int, n: int = 64, seed: int = 8) -> Launch:
+    """Tiled SGEMM: 32 x 32 C tiles, 4 x 4 outputs per thread, 16-wide k steps (v5)."""
+    assert n % 32 == 0
+    return _sgemm(version, "sgemm_t", n, seed)
+
+
+def fpmix(version: int, n: int = 1024, seed: int = 9) -> Launch:
+    """FP coverage: fsqrt, fdiv, fmin/fmax, fabs, compares, converts, fflags (v5)."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(-8, 8, n).astype(np.float32)
+    x[:8] = [0.0, -0.0, 0.5, 1e-40, -1e-40, 3.0, -2.0, 1e30]
+    heap = Heap()
+    xa, oa, fa = heap.put(x), heap.zeros(4 * n), heap.zeros(4 * n)
+    xd = x.astype(np.float64)
+    s = np.sqrt(np.abs(xd))
+    m = np.clip(xd / (s + 1.5), -0.25, 2.0)
+    k = np.trunc((x * np.float32(3.0)).astype(np.float64))
+    k = np.clip(k, -2.0**31, 2.0**31 - 1)
+    ref = m + k * 0.5 + (xd > 0.5)
+
+    def check(out):
+        _expect_close("fpmix.out", np.frombuffer(out["out"], np.float32), ref, rtol=1e-5,
+                      atol=1e-6)
+
+    return Launch("fpmix", build_kernel("sw/kernels/fpmix.c", version), 64, n // 64,
+                  heap.items + [(ARGS_ADDR, args_bytes(xa, oa, fa))],
+                  {"out": (oa, 4 * n), "flags": (fa, 4 * n)}, check, meta={"n": n})
+
+
+def histo(version: int, nwords: int = 4096, seed: int = 10, skew: float = 0.0,
+          gdim: int = 4) -> Launch:
+    """256-bin byte histogram with shared-memory atomics (v5). skew: share of the bytes that
+    are 7 (one hot bin: lanes collide)."""
+    rng = np.random.default_rng(seed)
+    data = rng.integers(0, 256, 4 * nwords, dtype=np.uint8)
+    data[rng.random(4 * nwords) < skew] = 7
+    heap = Heap()
+    ia, oa = heap.put(data), heap.zeros(4 * 256 * gdim)
+    ref = np.bincount(data, minlength=256).astype(np.uint32)
+
+    def check(out):
+        rows = np.frombuffer(out["out"], np.uint32).reshape(gdim, 256)
+        _expect("histo.out", rows.sum(axis=0, dtype=np.uint32), ref)
+
+    name = "histo" if skew == 0 else f"histo_skew{int(skew * 100)}"
+    return Launch(name, build_kernel("sw/kernels/histo.c", version), 64, gdim,
+                  heap.items + [(ARGS_ADDR, args_bytes(ia, oa, nwords))],
+                  {"out": (oa, 4 * 256 * gdim)}, check, meta={"elements": 4 * nwords})
+
+
+# ---- 3D demo (v5, sw/include/gfx.h) -----------------------------------------------------
+GFX_W, GFX_H, GFX_TILE = 320, 240, 16
+GFX_PALETTE = [((15 * k // 15) << 8) | ((9 * k // 15) << 4) | (3 * k // 15) for k in range(16)]
+GFX_BG = 0x013
+
+
+def torus(nu: int = 24, nv: int = 21, big: float = 1.0, small: float = 0.42):
+    """Torus mesh: vertices (x, y, z, nx, ny, nz) and triangles (2 per quad), float32."""
+    u = 2 * np.pi * np.arange(nu) / nu
+    v = 2 * np.pi * np.arange(nv) / nv
+    uu, vv = np.meshgrid(u, v, indexing="ij")
+    cx, cy = np.cos(uu), np.sin(uu)
+    nrm = np.stack([np.cos(vv) * cx, np.cos(vv) * cy, np.sin(vv)], -1)
+    pos = np.stack([(big + small * np.cos(vv)) * cx, (big + small * np.cos(vv)) * cy,
+                    small * np.sin(vv)], -1)
+    verts = np.concatenate([pos, nrm], -1).reshape(-1, 6).astype(np.float32)
+    tris = []
+    for i in range(nu):
+        for j in range(nv):
+            a, b = i * nv + j, ((i + 1) % nu) * nv + j
+            c, d = ((i + 1) % nu) * nv + (j + 1) % nv, i * nv + (j + 1) % nv
+            tris += [(a, b, c), (a, c, d)]
+    return verts, np.array(tris, np.uint32)
+
+
+def gfx_frame_params(angle: float):
+    ax, ay = 0.6 + 0.3 * angle, angle
+    rx = np.array([[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]])
+    ry = np.array([[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]])
+    light = np.array([0.35, 0.45, -0.82])
+    return (ry @ rx).astype(np.float32), np.float32(3.4), np.float32(190.0),         (light / np.linalg.norm(light)).astype(np.float32)
+
+
+def gfx_reference(verts, tris, m, tz, focal, light) -> np.ndarray:
+    """float64 model of the four stages (same rules and vertex snapping, but no fixed-point
+    planes and no FMA rounding): 320 x 240 uint16."""
+    m, v = m.astype(np.float64), verts.astype(np.float64)
+    p = v[:, :3] @ m.T
+    p[:, 2] += tz
+    n = v[:, 3:] @ m.T
+    w = 1.0 / p[:, 2]
+    sx = 0.5 * GFX_W + focal * p[:, 0] * w
+    sy = 0.5 * GFX_H - focal * p[:, 1] * w
+    # Vertices snapped to 1/16 pixel, as gfx_setup does (round half away from zero).
+    sx = np.trunc(16 * sx + np.where(sx < 0, -0.5, 0.5)) / 16
+    sy = np.trunc(16 * sy + np.where(sy < 0, -0.5, 0.5)) / 16
+    li = 0.15 + 0.85 * np.maximum(n @ light.astype(np.float64), 0)
+    zb = np.zeros((GFX_H, GFX_W))
+    lb = np.full((GFX_H, GFX_W), -1.0)
+    ys, xs = np.mgrid[0:GFX_H, 0:GFX_W] + 0.5
+    for t in tris:
+        x0, x1, x2 = sx[t]
+        y0, y1, y2 = sy[t]
+        a2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+        if not a2 > 0.25:
+            continue
+        bx0, bx1 = int(max(min(x0, x1, x2), 0)), int(min(max(x0, x1, x2), GFX_W - 1)) + 1
+        by0, by1 = int(max(min(y0, y1, y2), 0)), int(min(max(y0, y1, y2), GFX_H - 1)) + 1
+        if bx1 <= bx0 or by1 <= by0:
+            continue
+        X, Y = xs[by0:by1, bx0:bx1], ys[by0:by1, bx0:bx1]
+        ws = []
+        for (ax_, ay_), (bx_, by_) in (((x1, y1), (x2, y2)), ((x2, y2), (x0, y0)),
+                                       ((x0, y0), (x1, y1))):
+            ws.append(((bx_ - ax_) * (Y - ay_) - (by_ - ay_) * (X - ax_)) / a2)
+        inside = (ws[0] >= 0) & (ws[1] >= 0) & (ws[2] >= 0)
+        z = ws[0] * w[t[0]] + ws[1] * w[t[1]] + ws[2] * w[t[2]]
+        lv = ws[0] * li[t[0]] + ws[1] * li[t[1]] + ws[2] * li[t[2]]
+        take = inside & (z > zb[by0:by1, bx0:bx1])
+        zb[by0:by1, bx0:bx1][take] = z[take]
+        lb[by0:by1, bx0:bx1][take] = lv[take]
+    q = np.clip((lb * 15.99).astype(np.int64), 0, 15)
+    pal = np.array(GFX_PALETTE, np.uint16)
+    return np.where(lb >= 0, pal[q], np.uint16(GFX_BG)).astype(np.uint16)
+
+
+def gfx3d(version: int, angle: float = 0.7) -> Launch:
+    """One frame of the 3D demo: torus, 1,008 triangles, 4 launches (gfx.c stages)."""
+    verts, tris = torus()
+    m, tz, focal, light = gfx_frame_params(angle)
+    heap = Heap()
+    va = heap.put(verts)
+    vo = heap.zeros(16 * len(verts))
+    ia = heap.put(tris)
+    ta = heap.zeros(64 * len(tris))
+    tiles = (GFX_W // GFX_TILE) * (GFX_H // GFX_TILE)
+    ca, oa, la = heap.zeros(4 * tiles), heap.zeros(4 * tiles), heap.zeros(4 * 8192)
+    fa = heap.zeros(2 * GFX_W * GFX_H)
+    f2u = lambda f: int(np.float32(f).view(np.uint32))   # noqa: E731
+
+    def args(stage):
+        return args_bytes(stage, va, vo, ia, ta, ca, oa, la, fa, len(verts), len(tris),
+                          *[f2u(x) for x in m.ravel()], f2u(tz), f2u(focal),
+                          *[f2u(x) for x in light], *GFX_PALETTE, GFX_BG)
+
+    nv, nt = len(verts), len(tris)
+    steps = [(args(0), 64, (nv + 63) // 64), (args(1), 64, (nt + 63) // 64), (args(2), 64, 1),
+             (args(3), 64, tiles)]
+    def check(out):
+        ref = gfx_reference(verts, tris, m, tz, focal, light)
+        img = np.frombuffer(out["fb"], np.uint16).reshape(GFX_H, GFX_W)
+        bad = int(np.count_nonzero(img != ref))
+        covered = int(np.count_nonzero(ref != GFX_BG))
+        assert covered > 5000, f"gfx3d: the reference covers only {covered} pixels"
+        assert bad <= 0.01 * GFX_W * GFX_H, f"gfx3d: {bad} pixels differ from the reference"
+
+    return Launch("gfx3d", build_kernel("sw/kernels/gfx.c", version), 64, 1,
+                  heap.items, {"fb": (fa, 2 * GFX_W * GFX_H)}, check, steps=steps,
+                  meta={"triangles": nt, "vertices": nv, "fb": fa})
+
+
+# v5 onwards: FP kernels and shared-memory atomics.
+FPK = {"sgemm_n": sgemm_n, "sgemm_t": sgemm_t, "fpmix": fpmix, "histo": histo,
+       "histo_skew50": lambda v: histo(v, skew=0.5), "gfx3d": gfx3d}
 
 
 # ---- ISA simulator runner --------------------------------------------------------------

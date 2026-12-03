@@ -11,7 +11,7 @@
 //              0x0100_0000 IPDOM table (write only, one entry per IMEM word), 0x8 SDRAM,
 //              0xF control registers. Other host addresses read 0 and ignore writes.
 module mgpu_top #(
-  parameter integer Version    = 4,
+  parameter integer Version    = 5,
   parameter integer NumWarps   = 8,
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
@@ -21,7 +21,10 @@ module mgpu_top #(
   parameter integer ImemAw     = 11,   // IMEM words = 2^ImemAw (11: 8 KB)
   parameter integer Reconv     = 0,    // 0 MinSP-PC, 1 IPDOM stack (v2)
   parameter integer LsuSlots   = 4,    // load instructions in flight in the LSU (v4)
-  parameter integer Sched      = 0     // 0 round-robin, 1 greedy-then-oldest (v4)
+  parameter integer Sched      = 0,    // 0 round-robin, 1 greedy-then-oldest (v4)
+  parameter integer HasF       = 1,    // Zfinx FP32 (v5)
+  parameter integer FpuDepth   = 64,    // FPU input queue entries (v5)
+  parameter integer FpuOut     = 16    // FPU instructions past the input queue (v5)
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -42,6 +45,11 @@ module mgpu_top #(
   output wire [15:0] sd_dq_o,
   output wire        sd_dq_oe_o,
   input  wire [15:0] sd_dq_i,
+  output wire [3:0]  vga_r_o,
+  output wire [3:0]  vga_g_o,
+  output wire [3:0]  vga_b_o,
+  output wire        vga_hs_o,
+  output wire        vga_vs_o,
   output wire [2:0]  status_o
 );
   // ---------------------------------------------------------------------------------------
@@ -87,7 +95,9 @@ module mgpu_top #(
   wire [7:0]  fault_slot;
   wire        ev_issue, ev_mem, ev_dram_rd, ev_dram_wr;
   wire        ev_stall_mem, ev_stall_dep, ev_stall_wb, ev_idle, ev_replay;
-  wire        ev_l1_hit, ev_l1_miss, ev_txn, ev_conf, ev_stall_bar;
+  wire        ev_l1_hit, ev_l1_miss, ev_txn, ev_conf, ev_stall_bar, ev_fpu;
+  wire        vga_en, vga_frame;     // v5 scan-out control
+  wire [21:0] fb_line;
   wire [3:0]  ev_lanes;
 
   mgpu_ctrl #(.Version(Version), .NumWarps(NumWarps), .NumLanes(NumLanes), .ImemAw(ImemAw)) u_ctrl (
@@ -125,6 +135,10 @@ module mgpu_top #(
     .ev_txn_i           (ev_txn),
     .ev_conf_i          (ev_conf),
     .ev_stall_bar_i     (ev_stall_bar),
+    .ev_fpu_i           (ev_fpu),
+    .vga_en_o           (vga_en),
+    .fb_line_o          (fb_line),
+    .frame_i            (vga_frame),
     .status_o           (status_o)
   );
 
@@ -156,7 +170,8 @@ module mgpu_top #(
   wire [15:0]  core_wmask;
 
   mgpu_core #(.NumWarps(NumWarps), .NumLanes(NumLanes), .StackBytes(StackBytes),
-              .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched)) u_core (
+              .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched),
+              .HasF(HasF), .FpuDepth(FpuDepth), .FpuOut(FpuOut)) u_core (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
     .start_i       (core_start),
@@ -195,15 +210,42 @@ module mgpu_top #(
     .ev_l1_hit_o    (ev_l1_hit),
     .ev_l1_miss_o   (ev_l1_miss),
     .ev_txn_o       (ev_txn),
-    .ev_conf_o      (ev_conf)
+    .ev_conf_o      (ev_conf),
+    .ev_fpu_o       (ev_fpu)
   );
 
   // ---------------------------------------------------------------------------------------
-  // SDRAM path: client 0 = host, client 1 = core.
+  // VGA scan-out (v5).
+  // ---------------------------------------------------------------------------------------
+  wire         vga_req;
+  wire [21:0]  vga_line;
+  // Client 3 is unused: rr_arb needs a power-of-two number of clients.
+  /* verilator lint_off UNUSEDSIGNAL */
+  wire [3:0]   c_gnt, c_rvalid;
+  /* verilator lint_on UNUSEDSIGNAL */
+  vga_scan u_vga (
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .en_i       (vga_en),
+    .fb_line_i  (fb_line),
+    .frame_o    (vga_frame),
+    .m_req_o    (vga_req),
+    .m_line_o   (vga_line),
+    .m_gnt_i    (c_gnt[2]),
+    .m_rvalid_i (c_rvalid[2]),
+    .m_rdata_i  (mem_rdata),
+    .vga_r_o    (vga_r_o),
+    .vga_g_o    (vga_g_o),
+    .vga_b_o    (vga_b_o),
+    .vga_hs_o   (vga_hs_o),
+    .vga_vs_o   (vga_vs_o)
+  );
+
+  // ---------------------------------------------------------------------------------------
+  // SDRAM path: client 0 = host, client 1 = core, client 2 = scan-out (v5), client 3 unused.
   // ---------------------------------------------------------------------------------------
   reg          host_pend_q;   // host request granted, waiting for the response
   wire         host_req = to_sdram && !host_pend_q && !sd_ack_q;
-  wire [1:0]   c_gnt, c_rvalid;
   wire [23:0]  host_word = bus_addr[25:2];   // SDRAM word address
   wire [15:0]  host_wmask = 16'h000F << {host_word[1:0], 2'b00};
 
@@ -212,14 +254,14 @@ module mgpu_top #(
   wire [127:0] m_wdata, m_rdata;
   wire [15:0]  m_wmask;
 
-  mem_arb #(.N(2)) u_arb (
+  mem_arb #(.N(4)) u_arb (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .c_req_i    ({core_req, host_req}),
-    .c_we_i     ({core_we, bus_we}),
-    .c_line_i   ({core_line, host_word[23:2]}),
-    .c_wdata_i  ({core_wdata, {4{bus_wdata}}}),
-    .c_wmask_i  ({core_wmask, host_wmask}),
+    .c_req_i    ({1'b0, vga_req, core_req, host_req}),
+    .c_we_i     ({2'b00, core_we, bus_we}),
+    .c_line_i   ({22'd0, vga_line, core_line, host_word[23:2]}),
+    .c_wdata_i  ({256'd0, core_wdata, {4{bus_wdata}}}),
+    .c_wmask_i  ({32'd0, core_wmask, host_wmask}),
     .c_gnt_o    (c_gnt),
     .c_rvalid_o (c_rvalid),
     .c_rdata_o  (mem_rdata),

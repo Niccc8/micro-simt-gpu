@@ -27,7 +27,12 @@ module de10lite_top #(
   output wire        DRAM_LDQM,
   output wire        DRAM_RAS_N,
   output wire        DRAM_UDQM,
-  output wire        DRAM_WE_N
+  output wire        DRAM_WE_N,
+  output wire [3:0]  VGA_R,
+  output wire [3:0]  VGA_G,
+  output wire [3:0]  VGA_B,
+  output wire        VGA_HS,
+  output wire        VGA_VS
 );
   localparam integer ClkKhz = 50000 * ClkMul / ClkDiv;
 
@@ -122,6 +127,11 @@ module de10lite_top #(
     .sd_dq_o    (dq_out),
     .sd_dq_oe_o (dq_oe),
     .sd_dq_i    (DRAM_DQ),
+    .vga_r_o    (VGA_R),
+    .vga_g_o    (VGA_G),
+    .vga_b_o    (VGA_B),
+    .vga_hs_o   (VGA_HS),
+    .vga_vs_o   (VGA_VS),
     .status_o   (status)
   );
   assign DRAM_DQ   = dq_oe ? dq_out : 16'hzzzz;

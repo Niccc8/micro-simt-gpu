@@ -48,6 +48,14 @@ Mark a task `[x]` only when its check passes.
 
 ## v5 FP32, atomics, graphics
 - [x] docs/v5.md plan; SoftFloat and TestFloat 3e built (RISC-V specialization)
+- [x] FMA unit, divide/sqrt unit, simple FP ops: TestFloat, 394 million vectors, 0 errors
+- [x] FPU with queues, third register port, FP CSRs, shared FP divider (area)
+- [x] ISA simulator: SoftFloat binding, Zfinx, Zaamo; random programs with FP and AMOs
+- [x] Shared-memory AMOs in the LSU; histogram kernels
+- [x] VGA scan-out; 3D demo kernels (fixed-point rasterizer)
+- [x] Unit, core, random, scan-out tests; LSU formal with AMOs; core formal with FP (depth 16; depth 30 in docs/v5.md)
+- [x] Quartus (both schemes), Yosys, critical path; metrics; board run and demo
+- [x] Exit gate recorded (SGEMM 54.5 % of FP peak: fail, cause recorded), commit, tag v5
 
 ## v6
 - [x] docs/v6.md draft inputs (timing, memory clock, refresh postponement, two blocks per core)

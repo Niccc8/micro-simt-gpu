@@ -284,6 +284,34 @@ def main() -> None:
         fig.savefig(PLOTS / "bank_conflicts.png", dpi=150)
         plt.close(fig)
 
+    # v5: FP, atomics and the 3D demo; TestFloat totals.
+    for vs in versions:
+        v = vnum(vs)
+        if v < 5:
+            continue
+        vr = {k: r for (rv, k), r in sim.items() if rv == vs}
+        fpk = [k for k in ("sgemm_t", "sgemm_n", "fpmix", "histo", "histo_skew50", "gfx3d")
+               if k in vr]
+        if fpk:
+            md += [f"## FP, atomics and 3D demo, v{v} (sim)", "",
+                   "| Kernel | Cycles | FP peak % | Elements per cycle | Frames/s at 50 MHz | "
+                   "FPU busy % |", "|---|---|---|---|---|---|"]
+            for k in fpk:
+                r = vr[k]
+                busy = (f"{100 * int(r['fpu_busy']) / int(r['cycles']):.1f}"
+                        if r.get("fpu_busy") else "")
+                md.append(f"| {k} | {int(r['cycles']):,} | {r.get('fp_peak_pct', '')} | "
+                          f"{r.get('elem_per_cycle', '')} | {r.get('fps_at_clk', '')} | {busy} |")
+            md.append("")
+        tf = ROOT / "results" / f"v{v}" / "testfloat.csv"
+        if tf.exists():
+            t = list(csv.DictReader(open(tf, encoding="utf-8")))  # noqa: SIM115
+            last = max(r["date"] for r in t)
+            t = [r for r in t if r["date"] == last]
+            md += [f"TestFloat, v{v} ({last}): {len(t)} runs, "
+                   f"{sum(int(r['vectors']) for r in t):,} vectors, "
+                   f"{sum(int(r['errors']) for r in t)} errors (`results/v{v}/testfloat.csv`).", ""]
+
     md += ["## Plots", "", "![Speedup per feature](docs/plots/speedup.png)", ""]
     if conf:
         md += ["![Bank conflicts against stride](docs/plots/bank_conflicts.png)", ""]

@@ -12,6 +12,13 @@ shared-memory banks and the stack interleave see many patterns, without races:
   sp  = the thread's stack top: offsets -64 .. -1 (LOCAL, interleaved by the core).
 Without divergence, v3 programs also contain `bar` and `fence`. Their branches never depend
 on the warp number, so all warps reach the same barriers.
+v5 onwards, a quarter of the instructions are Zfinx FP instructions on random bit patterns and
+special values (NaN, infinity, subnormal, zero), with random static or dynamic rounding, and FP
+CSR accesses. frm is written only with valid modes (0-4), so dynamic rounding never faults;
+test_random checks the invalid-frm fault separately. v5 programs also contain Zaamo AMOs on
+shared memory: on the thread's own words (s1, s2 areas) and on one word per warp
+(x19 = SHARED + 0x3F00 + 16 * warp), where the 8 lanes serialize in lane order. (A word of
+several warps would make the old values depend on the warp order, which is timing.)
 """
 from __future__ import annotations
 
@@ -25,10 +32,22 @@ LOADS = [("lb", 1), ("lh", 2), ("lw", 4), ("lbu", 1), ("lhu", 2)]
 STORES = [("sb", 1), ("sh", 2), ("sw", 4)]
 BRANCHES = ["beq", "bne", "blt", "bge", "bltu", "bgeu"]
 CSRS = [0xCC0, 0xCC1, 0xCC2, 0xCC3, 0xCC4, 0xCC5, 0xCC6, 0xCC7, 0xCC8]
+FP_RR = ["fadd.s", "fsub.s", "fmul.s"]
+FP_R4 = ["fmadd.s", "fmsub.s", "fnmsub.s", "fnmadd.s"]
+FP_SIMPLE = ["fsgnj.s", "fsgnjn.s", "fsgnjx.s", "fmin.s", "fmax.s", "feq.s", "flt.s", "fle.s"]
+FP_CVT = ["fcvt.w.s", "fcvt.wu.s", "fcvt.s.w", "fcvt.s.wu"]
+RMS = ["rne", "rtz", "rdn", "rup", "rmm", "dyn"]
+AMOS = ["amoswap.w", "amoadd.w", "amoxor.w", "amoand.w", "amoor.w", "amomin.w", "amomax.w",
+        "amominu.w", "amomaxu.w"]
+COMMON = 0x1000_3F00          # base of the per-warp AMO words (v5)
+FP_CONST = [0x3F80_0000, 0xBFC0_0000, 0x0000_0001, 0x8040_0000, 0x7F80_0000, 0xFF80_0000,
+            0x7FC0_0000, 0x7F80_0001, 0x7F7F_FFFF, 0x0080_0000, 0x0000_0000, 0x8000_0000,
+            0x4B80_0000, 0xCF00_0000, 0x4F80_0000, 0x3EAA_AAAB, 0x007F_FFFF]
 UNIFORM_CSRS = {0xCC1, 0xCC2, 0xCC3, 0xCC4, 0xCC6, 0xCC7}
 # x1 (ra), x2 (sp) and x8 (s0, scratch base) are reserved.
 REGS = [r for r in range(32) if r not in (1, 2, 8)]
 REGS3 = [r for r in REGS if r not in (9, 18)]   # v3: x9 and x18 are shared-memory bases
+REGS5 = [r for r in REGS3 if r != 19]           # v5: x19 (s3) is the warp's AMO word
 SCRATCH = 256
 
 
@@ -43,7 +62,8 @@ class Gen:
         self.lines: list[str] = []
         self.label = 0
         self.mem3 = version >= 3
-        self.regs = REGS3 if self.mem3 else REGS
+        self.fp = version >= 5
+        self.regs = REGS5 if version >= 5 else REGS3 if self.mem3 else REGS
         # A branch on the warp number would send warps to different barriers.
         self.uniform_csrs = UNIFORM_CSRS - ({0xCC6} if self.mem3 else set())
 
@@ -78,6 +98,12 @@ class Gen:
         rng = self.rng
         k = rng.random()
         rd = self.dst()
+        if self.fp and rng.random() < 0.25:
+            self.fp_one(rd)
+            return
+        if self.fp and rng.random() < 0.05:
+            self.amo_one(rd)
+            return
         if k < 0.30:
             ops = R_OPS + (M_OPS if self.version >= 1 else [])
             a, b = self.src(), self.src()
@@ -128,6 +154,67 @@ class Gen:
             self.written(rd, True)
         elif depth < 2:
             self.loop(depth)
+
+    def fp_one(self, rd: int) -> None:
+        """One Zfinx instruction or FP CSR access (v5)."""
+        rng = self.rng
+        a, b, c = self.src(), self.src(), self.src()
+        rm = rng.choice(RMS)
+        uni = all(r in self.uniform for r in (a, b, c))   # frm is uniform (immediate writes)
+        k = rng.random()
+        if k < 0.30:
+            self.emit(f"{rng.choice(FP_RR)} x{rd}, x{a}, x{b}, {rm}")
+        elif k < 0.45:
+            self.emit(f"{rng.choice(FP_R4)} x{rd}, x{a}, x{b}, x{c}, {rm}")
+        elif k < 0.50:
+            if rng.random() < 0.5:
+                self.emit(f"fdiv.s x{rd}, x{a}, x{b}, {rm}")
+            else:
+                self.emit(f"fsqrt.s x{rd}, x{a}, {rm}")
+        elif k < 0.60:
+            self.emit(f"{rng.choice(FP_CVT)} x{rd}, x{a}, {rm}")
+        elif k < 0.80:
+            if rng.random() < 0.1:
+                self.emit(f"fclass.s x{rd}, x{a}")
+            else:
+                self.emit(f"{rng.choice(FP_SIMPLE)} x{rd}, x{a}, x{b}")
+        elif k < 0.88:
+            self.emit(f"li x{rd}, {rng.choice(FP_CONST) - (1 << 32) if rng.random() < 0.5 else rng.choice(FP_CONST)}")
+            uni = True
+        else:
+            j = rng.randrange(6)
+            if j == 0:
+                self.emit(f"csrr x{rd}, fflags")
+                uni = False
+            elif j == 1:
+                self.emit(f"csrrwi x{rd}, frm, {rng.randrange(5)}")
+                uni = True
+            elif j == 2:
+                self.emit(f"csrrw x{rd}, fflags, x{a}")
+                uni = False
+            elif j == 3:
+                self.emit(f"{rng.choice(['csrrs', 'csrrc'])} x{rd}, fflags, x{a}")
+                uni = False
+            elif j == 4:
+                self.emit(f"{rng.choice(['csrrwi', 'csrrsi', 'csrrci'])} x{rd}, fcsr, {rng.randrange(32)}")
+                uni = False
+            else:
+                self.emit(f"csrr x{rd}, fcsr")
+                uni = False
+        self.written(rd, uni)
+
+    def amo_one(self, rd: int) -> None:
+        """One Zaamo AMO on shared memory (v5): rd gets the old value (per thread)."""
+        rng = self.rng
+        op = rng.choice(AMOS)
+        k = rng.random()
+        if k < 0.4:
+            self.emit(f"{op} x{rd}, x{self.src()}, (s1)")       # own word: no conflict
+        elif k < 0.7:
+            self.emit(f"{op} x{rd}, x{self.src()}, (s2)")       # own word: bank conflicts
+        else:
+            self.emit(f"{op} x{rd}, x{self.src()}, (s3)")       # the warp's word: lane order
+        self.written(rd, False)
 
     def mem_operand(self, size: int) -> str:
         """offset(base) of a random per-thread location (section in the module docstring)."""
@@ -215,6 +302,14 @@ def generate(seed: int, version: int = 0, n: int = 150, diverge: bool = False) -
         for off in range(0, 64, 4):
             g.emit(f"sw x{g.src()}, {off}(s2)")
             g.emit(f"sw x{g.src()}, {off - 64}(sp)")
+    if g.fp:
+        # The warp's AMO word (s3 = x19): all lanes clear it (one value), then use it.
+        g.emit("csrr t0, 0xcc6")
+        g.emit("slli t0, t0, 4")
+        g.emit(f"li s3, {COMMON}")
+        g.emit("add s3, s3, t0")
+        g.emit("sw x0, 0(s3)")
+        g.written(5, False)     # t0 now holds a per-warp value
     for _ in range(n):
         g.one()
     return "\n".join(head + g.lines + ["    ret", ""])

@@ -1,7 +1,8 @@
 # Bounded check of the pipeline and LSU invariants with any instruction stream (2 warps x 2 lanes).
 # v4: depth 34 (MinSP-PC) and 33 (IPDOM) passed in 3.4 hours; depth 45, planned to cover a full
 # divide (34 cycles) and its writeback, did not finish. Tasks minsp and ipdom (make formal, CI) run
-# depth 30; minsp_deep and ipdom_deep run depth 45 (hours).
+# depth 30; minsp_deep and ipdom_deep run depth 45 (hours). v5: FP on (HasF = 1), see core_fv.v;
+# depth 30 passed for both schemes in about 3.5 hours.
 [tasks]
 minsp_deep minsp deep
 ipdom_deep ipdom deep
@@ -17,13 +18,15 @@ deep: depth 45
 smtbmc bitwuzla
 
 [script]
-read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_div.v mgpu_minkey.v mgpu_lsu.v mgpu_core.v core_fv.v
+read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_divsq.v mgpu_fma.v mgpu_fpu.v mgpu_fpsimple.v mgpu_minkey.v mgpu_lsu.v mgpu_core.v core_fv.v
 minsp: chparam -set Reconv 0 core_fv
 ipdom: chparam -set Reconv 1 core_fv
 prep -top core_fv
 flatten
-# The 32-bit data registers do not affect the pipeline properties: free them.
-cutpoint w:u_dut.wb_res_q w:u_dut.sk_sdata_q w:u_dut.m_res w:u_dut.w_res w:u_dut.u_lsu.sdata_q w:u_dut.u_lsu.s_res w:u_dut.u_lsu.req_wdata_q
+# The 32-bit data registers do not affect the pipeline properties: free them. v5: also the
+# FP results (FMA unit, lane dividers, shared FP divider) and the AMO operands.
+cutpoint w:u_dut.wb_res_q w:u_dut.sk_sdata_q w:u_dut.m_res w:u_dut.w_res w:u_dut.u_lsu.sdata_q w:u_dut.u_lsu.s_res w:u_dut.u_lsu.req_wdata_q w:u_dut.u_lsu.amo_src_q
+cutpoint w:*u_fma.y_o w:*u_fma.fl_o w:*u_div.y_o w:*u_fdiv.y_o w:*u_fdiv.fl_o
 opt_clean
 setundef -undriven -anyseq
 setundef -init -zero
@@ -40,7 +43,11 @@ setundef -anyseq
 ../rtl/core/mgpu_decode.v
 ../rtl/core/mgpu_regfile.v
 ../rtl/core/mgpu_mul.v
-../rtl/core/mgpu_div.v
+../rtl/core/mgpu_divsq.v
+../rtl/core/mgpu_fma.v
+../rtl/core/mgpu_fpu.v
+../rtl/core/mgpu_fpsimple.v
+../rtl/core/mgpu_fpround.vh
 ../rtl/core/mgpu_minkey.v
 ../rtl/core/mgpu_lsu.v
 ../rtl/core/mgpu_core.v

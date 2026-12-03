@@ -35,3 +35,16 @@ def test_memsys(name):
     res = coretest.run(launch, V, name)
     c = res["counters"]
     print(f"{name}: cycles={c['cycles']} {c}")
+
+
+FP = list(M.FPK) if V >= 5 else []
+
+
+@pytest.mark.parametrize("name", FP)
+def test_fp(name):
+    launch = M.FPK[name](V)
+    res = coretest.run(launch, V, name)
+    c = res["counters"]
+    flop = launch.meta.get("flop")
+    peak = f" fp_peak={flop / (8 * c['cycles']):.3f}" if flop else ""
+    print(f"{name}: cycles={c['cycles']}{peak} {c}")

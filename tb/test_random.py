@@ -70,6 +70,17 @@ FAULTS = {
     "fetch_misaligned": (isa.FETCH_MISALIGNED, "auipc t3, 0\n    jalr x0, 10(t3)"),
     "fetch_access": (isa.FETCH_ACCESS, "li t3, 0x2000\n    jr t3"),
     "shared_access": (isa.LOAD_ACCESS, "lui t3, 0x10004\n    lw t4, 0(t3)"),   # past 16 KB
+    # v5 (Zfinx): frm = 5 in lane 3 only; a dynamic-rounding fadd.s faults in lane 3.
+    "illegal_frm_lane3": (isa.ILLEGAL, "slli t3, t1, 2\n    add t3, t3, t1\n    csrw frm, t3\n"
+                                       "    fadd.s t4, t0, t0, dyn"),
+    "illegal_rm5": (isa.ILLEGAL, ".insn r 0x53, 5, 0, t3, t0, t0"),          # fadd.s, rm 5
+    "illegal_fmv": (isa.ILLEGAL, ".insn r 0x53, 0, 0x70, t3, t0, x0"),       # fmv.x.w
+    "illegal_fp_v4": (isa.ILLEGAL, ".insn r 0x53, 0, 0, t3, t0, t0"),        # fadd.s
+    "illegal_fcsr_v4": (isa.ILLEGAL, "csrr t3, 0x001"),                      # fflags
+    # v5 (Zaamo on shared memory only, D-15): store/AMO causes.
+    "amo_global": (isa.STORE_ACCESS, "amoadd.w t3, t0, (a0)"),
+    "amo_misaligned_lane3": (isa.STORE_MISALIGNED,
+                             "lui t3, 0x10000\n    add t3, t3, t1\n    amoadd.w t4, t0, (t3)"),
 }
 
 
@@ -82,6 +93,10 @@ def test_fault(name):
         pytest.skip("divergence is legal from v2")
     if V >= 3 and name == "illegal_bar_v0":
         pytest.skip("bar is legal from v3")
+    if V >= 5 and name in ("illegal_fp_v4", "illegal_fcsr_v4"):
+        pytest.skip("Zfinx is legal from v5")
+    if V < 5 and name in ("illegal_frm_lane3", "amo_global", "amo_misaligned_lane3"):
+        pytest.skip("Zfinx starts in v5")
     body = PRE + "    " + code + "\n    ret\n"
     coretest.run(asm_launch(name, body, 7), V, f"fault_{name}", expect_fault=cause)
 
