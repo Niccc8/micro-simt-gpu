@@ -11,9 +11,9 @@
 //              cv_o: a result is at the head: cw_o, crd_o, cwe_o, cact_o, cdata_o, cfl_o
 //              (flags of each lane). cack_i takes it (only while cv_o is 1).
 //              idle_o: no instruction in the queues or the units.
-// Latency:     go_i to cv_o: 2 cycles to the first unit read, 2 passes, 6 unit stages, 2
-//              cycles until the output queue entry can be read: 12 cycles when the queues are
-//              empty. One instruction every 2 cycles.
+// Latency:     go_i to cv_o: 2 cycles to the first unit read, 2 passes, the unit input
+//              register (v6), 6 unit stages, 2 cycles until the output queue entry can be read:
+//              13 cycles when the queues are empty. One instruction every 2 cycles.
 // Assumptions: NumLanes is even. Depth and OutDepth are powers of two.
 module mgpu_fpu #(
   parameter integer NumLanes = 8,
@@ -51,7 +51,7 @@ module mgpu_fpu #(
   localparam integer OEW = U * 37;            // output entry half: {flags, y} per lane
   localparam integer MW  = WarpW + 5 + 1 + NumLanes;   // {w, rd, we, act}
   localparam integer LEW = IEW + 7 + MW;      // low half with {ctrl, meta}
-  localparam integer Lat = 6;                 // mgpu_fma latency
+  localparam integer Lat = 7;                 // unit input register + mgpu_fma latency
 
   // ---------------------------------------------------------------------------------------
   // Input queue: two RAMs (lane halves); the low half also holds {ctrl, w, rd, we, act}.
@@ -96,7 +96,13 @@ module mgpu_fpu #(
   // ---------------------------------------------------------------------------------------
   // FMA units.
   // ---------------------------------------------------------------------------------------
-  wire [IEW-1:0] u_in = v_hi_q ? q_hi : q_lo[IEW-1:0];
+  // The half for the units, registered (v6 timing: RAM output to the multipliers).
+  reg  [IEW-1:0] u_in;
+  reg  [6:0]     u_ctrl;
+  always @(posedge clk_i) begin
+    u_in   <= v_hi_q ? q_hi : q_lo[IEW-1:0];
+    u_ctrl <= cur_ctrl;
+  end
   wire [OEW-1:0] u_out;
   genvar gu;
   generate
@@ -109,7 +115,7 @@ module mgpu_fpu #(
       .b_i    (u_in[gu*99 + 32 +: 32]),
       .c_i    (u_in[gu*99 + 64 +: 32]),
       .rm_i   (u_in[gu*99 + 96 +: 3]),
-      .ctrl_i (cur_ctrl),
+      .ctrl_i (u_ctrl),
       .y_o    (y),
       .fl_o   (fl)
     );

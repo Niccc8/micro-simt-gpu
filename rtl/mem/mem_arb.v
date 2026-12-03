@@ -9,7 +9,8 @@
 //              m_*: the controller request/response ports.
 //              ev_rd_o/ev_wr_o pulse once per accepted read/write burst (counters).
 // Latency:     One request register (v6): a client's request is granted when it enters the
-//              register; the controller takes it from there (1 cycle added).
+//              register; the controller takes it from there (1 cycle added). The response is
+//              registered too (v6: 1 cycle added).
 // Assumptions: The controller answers in order and has at most 4 requests in flight. A queue
 //              of owners routes each response to the client that sent the request (v3).
 module mem_arb #(
@@ -23,8 +24,8 @@ module mem_arb #(
   input  wire [N*128-1:0] c_wdata_i,
   input  wire [N*16-1:0]  c_wmask_i,
   output wire [N-1:0]   c_gnt_o,
-  output wire [N-1:0]   c_rvalid_o,
-  output wire [127:0]   c_rdata_o,
+  output reg  [N-1:0]   c_rvalid_o,
+  output reg  [127:0]   c_rdata_o,
   output reg            m_valid_o,
   input  wire           m_ready_i,
   output reg            m_we_o,
@@ -85,7 +86,10 @@ module mem_arb #(
     end
   end
 
-  assign c_rvalid_o = m_rvalid_i ? own_q[own_rp] : {N{1'b0}};
-  assign c_rdata_o  = m_rdata_i;
+  always @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) c_rvalid_o <= {N{1'b0}};
+    else         c_rvalid_o <= m_rvalid_i ? own_q[own_rp] : {N{1'b0}};
+  end
+  always @(posedge clk_i) c_rdata_o <= m_rdata_i;
 endmodule
 `default_nettype wire
