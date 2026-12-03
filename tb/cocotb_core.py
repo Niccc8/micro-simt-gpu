@@ -21,8 +21,6 @@ async def run_kernel(dut):
     dut.dump_hi_i.value = job["dump_hi"]
     await start(dut)
     await host.write(0, job["imem"])
-    if job.get("tab"):
-        await host.write(0x0100_0000, job["tab"])     # IPDOM reconvergence table
     total: dict[str, int] = {}
     for step in job.get("steps") or [{"args": None, "bdim": job["bdim"], "gdim": job["gdim"]}]:
         if step["args"] is not None:

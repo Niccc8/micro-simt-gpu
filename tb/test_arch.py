@@ -28,15 +28,11 @@ def check(outs):
     assert len(bad) == 0, f"threads {bad.tolist()[:8]} did not pass (values {words[bad][:8]})"
 
 
-RECONV = ["minsp", "ipdom"] if V >= 2 else ["minsp"]
-
-
 @pytest.mark.skipif(not ELFS, reason=f"no ACT ELFs in {ELF_DIR}")
-@pytest.mark.parametrize("reconv", RECONV)
 @pytest.mark.parametrize("elf", ELFS, ids=[p.stem for p in ELFS])
-def test_arch(elf: Path, reconv: str):
+def test_arch(elf: Path):
     img = M.load_elf(elf, 1 << IMEM_AW)
     entry = img.symbols.get("rvtest_entry_point", 0)
     launch = M.Launch(elf.stem, elf, 8, THREADS // 8, [], {"result": (RESULT, 4 * THREADS)}, check,
                       argp=0, entry=entry, imem_aw=IMEM_AW)
-    coretest.run(launch, V, f"arch_{elf.stem}_{reconv}", reconv=reconv)
+    coretest.run(launch, V, f"arch_{elf.stem}")

@@ -5,9 +5,7 @@
 // the memory protocol: in-order responses, one per granted request, never more than 4 in
 // flight, never a response without a request.
 // The properties are the immediate assertions inside mgpu_core and mgpu_lsu (`ifdef FORMAL).
-module core_fv #(
-  parameter integer Reconv = 0
-) (
+module core_fv (
   input wire         clk_i,
   input wire         rst_ni,
   input wire         start_i,
@@ -30,13 +28,12 @@ module core_fv #(
   wire        ev_issue, ev_mem, ev_sm, ev_sd, ev_sw, ev_idle, ev_rep;
   wire        ev_sb, ev_hit, ev_miss, ev_txn, ev_conf, ev_fpu;
 
-  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .Reconv(Reconv), .L1Lines(4),
+  mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .L1Lines(4),
               .ShWords(2), .LsuSlots(2), .HasF(1), .FpuDepth(4), .FpuOut(4)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
     .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
     .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
     .fault_slot_o (fault_slot), .imem_addr_o (imem_addr), .imem_rdata_i (imem_rdata_i),
-    .tab_we_i (1'b0), .tab_waddr_i (4'd0), .tab_wdata_i (5'd0),
     .mem_req_o (mem_req), .mem_we_o (mem_we), .mem_line_o (mem_line),
     .mem_wdata_o (mem_wdata), .mem_wmask_o (mem_wmask), .mem_gnt_i (mem_gnt_i),
     .mem_rvalid_i (mem_rvalid_i), .mem_rdata_i (mem_rdata_i),

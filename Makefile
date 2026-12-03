@@ -56,7 +56,7 @@ arch:
 	cd tb && $(PYTEST) test_arch.py
 
 formal:
-	cd formal && sby -f rr_arb.sby && sby -f sdram_ctrl.sby bmc50 bmc5 && sby -f lsu.sby && sby -f minkey.sby && sby -j 2 -f core.sby minsp ipdom
+	cd formal && sby -f rr_arb.sby && sby -f sdram_ctrl.sby bmc50 bmc5 && sby -f lsu.sby && sby -f minkey.sby && sby -f core.sby core
 
 yosys:
 	python3 synth/yosys_area.py mgpu_top

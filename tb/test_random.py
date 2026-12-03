@@ -101,16 +101,14 @@ def test_fault(name):
     coretest.run(asm_launch(name, body, 7), V, f"fault_{name}", expect_fault=cause)
 
 
-@pytest.mark.parametrize("reconv", ["minsp", "ipdom"])
 @pytest.mark.parametrize("i", range(N_RANDOM if V >= 2 else 0))
-def test_random_divergent(i, reconv):
+def test_random_divergent(i):
     """Branches on per-thread values: warps split and reconverge (v2 onwards)."""
     seed = BASE_SEED + 100_000 + i
     prog = randprog.generate(seed, V, n=150, diverge=True)
     ok = False
     try:
-        coretest.run(asm_launch(f"drand_{i}", prog, seed), V, f"drand_{i}_{reconv}",
-                     reconv=reconv)
+        coretest.run(asm_launch(f"drand_{i}", prog, seed), V, f"drand_{i}")
         ok = True
     finally:
-        sim.record_seed(f"random_divergent_{reconv}", seed, ok)
+        sim.record_seed("random_divergent", seed, ok)

@@ -7,7 +7,7 @@
 #                   Linux-x86_64-GCC/testfloat_gen)
 #        MGPU_BUILD build directory (default: ~/mgpu-build)
 #        JOBS       parallel runs (default: nproc)
-#        VFLAGS     extra Verilator options, for example -GHasInt=0 (FP-only divider)
+#        VFLAGS     extra Verilator options
 # Output: one line per run "unit op rm vectors errors" on stdout, also written to
 #         $MGPU_BUILD/fp/testfloat.txt. Exit code 1 if any run has errors.
 set -euo pipefail

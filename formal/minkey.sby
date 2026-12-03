@@ -1,4 +1,4 @@
-# The min-key selector (MinSP-PC and IPDOM) always picks a minimum. Combinational: a
+# The min-key selector (MinSP-PC) always picks a minimum. Combinational: a
 # depth-1 proof covers every input.
 [options]
 mode prove

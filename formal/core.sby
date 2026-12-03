@@ -1,17 +1,15 @@
 # Bounded check of the pipeline and LSU invariants with any instruction stream (2 warps x 2 lanes).
 # v4: depth 34 (MinSP-PC) and 33 (IPDOM) passed in 3.4 hours; depth 45, planned to cover a full
-# divide (34 cycles) and its writeback, did not finish. Tasks minsp and ipdom (make formal, CI) run
-# depth 30; minsp_deep and ipdom_deep run depth 45 (hours). v5: FP on (HasF = 1), see core_fv.v;
-# depth 30 passed for both schemes in about 3.5 hours.
+# divide (34 cycles) and its writeback, did not finish. v5: FP on (HasF = 1), see core_fv.v;
+# depth 30 passed for both schemes in about 3.5 hours. v6: one scheme (MinSP-PC, D-54).
+# Task core (make formal, CI) runs depth 30; task deep runs depth 45 (hours).
 [tasks]
-minsp_deep minsp deep
-ipdom_deep ipdom deep
-minsp
-ipdom
+core
+deep
 
 [options]
 mode bmc
-~deep: depth 30
+core: depth 30
 deep: depth 45
 
 [engines]
@@ -19,8 +17,6 @@ smtbmc bitwuzla
 
 [script]
 read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfile.v mgpu_mul.v mgpu_divsq.v mgpu_fma.v mgpu_fpu.v mgpu_fpsimple.v mgpu_minkey.v mgpu_lsu.v mgpu_core.v core_fv.v
-minsp: chparam -set Reconv 0 core_fv
-ipdom: chparam -set Reconv 1 core_fv
 prep -top core_fv
 flatten
 # The 32-bit data registers do not affect the pipeline properties: free them. v5: also the

@@ -10,9 +10,7 @@ module sim_top #(
   parameter integer NumLanes   = 8,
   parameter integer InitCycles = 100,
   parameter integer ImemAw     = 11,
-  parameter integer Reconv     = 0,
   parameter integer LsuSlots   = 4,
-  parameter integer Sched      = 0,
   parameter integer FpuDepth   = 64,
   parameter integer FpuOut     = 16
 ) (
@@ -41,7 +39,7 @@ module sim_top #(
   wire [15:0] dq_to_mem, dq_from_mem;
 
   mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles),
-             .ImemAw(ImemAw), .Reconv(Reconv), .LsuSlots(LsuSlots), .Sched(Sched),
+             .ImemAw(ImemAw), .LsuSlots(LsuSlots),
              .FpuDepth(FpuDepth), .FpuOut(FpuOut)) u_dut (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),

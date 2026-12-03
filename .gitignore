@@ -23,3 +23,5 @@ fpga/de10lite/output_files_*/
 fpga/de10lite/serv_req_info.txt
 fpga/de10lite/*.qws
 *.v.out
+fpga/de10lite/census.log
+fpga/de10lite/path_census_*.txt

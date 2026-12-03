@@ -11,8 +11,7 @@
 module de10lite_top #(
   parameter integer ClkMul      = 1,
   parameter integer ClkDiv      = 1,
-  parameter         DramPhasePs = "-3000",
-  parameter integer Reconv      = 0          // 0 MinSP-PC, 1 IPDOM stack (v2)
+  parameter         DramPhasePs = "-3000"
 ) (
   input  wire        MAX10_CLK1_50,
   input  wire [1:0]  KEY,
@@ -107,7 +106,7 @@ module de10lite_top #(
   wire [1:0]  dqm;
   wire [2:0]  status;
 
-  mgpu_top #(.ClkKhz(ClkKhz), .InitCycles(ClkKhz / 5), .Reconv(Reconv)) u_mgpu (  // 200 us wait
+  mgpu_top #(.ClkKhz(ClkKhz), .InitCycles(ClkKhz / 5)) u_mgpu (  // 200 us wait
     .clk_i      (clk),
     .rst_ni     (rst_n),
     .rx_valid_i (rx_valid),

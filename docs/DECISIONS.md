@@ -309,6 +309,16 @@ Sources are listed at the end with the date they were read.
 - **Measurement [sim]:** 1,513,918 cycles per frame (33.0 frames/s).
 - **Binning order:** pass 2 runs in one warp, so the list order (which decides depth ties) does not depend on timing.
 
+### D-54 One reconvergence scheme and one scheduler (v6)
+- **Choice:** v6 removes the IPDOM stack (`Reconv = 1`, the reconvergence table at host address 0x0100_0000, tools/ipdom.py, the second Quartus revision) and the greedy-then-oldest scheduler (`Sched = 1`). MinSP-PC and round-robin stay.
+- **Reason:** v2–v5 measured both schemes within 1 % SIMT efficiency (Mandelbrot equal, bitonic sort 0.9 %); IPDOM cost 1,144 LEs and 1–2 MHz [synth, v5]. GTO was slower on every ablation kernel (D-45). Each option doubled a part of the test matrix.
+- **History:** the tags v2–v5 keep both options and their results.
+
+### D-55 One divider for all lanes and all divide instructions (v6)
+- **v5:** 8 integer lane dividers (3,384 LEs) and one shared FP divide unit (992 LEs) [synth, v5]. The lane dividers also held the FP operands for the shared unit.
+- **Choice:** one mgpu_divsq (integer and FP). A start copies the operands of all lanes into two rotating registers; each step runs the bottom lane through the unit, shifts its result in at the top and rotates the rest. An inactive lane takes one cycle. No lane multiplexer, no lane decoder.
+- **Cost:** a warp divide takes about 35 cycles per active lane (v5: 34 cycles for an integer divide on all lanes). Of the measured kernels only transpose used an integer divide (`blk / tiles`, a power of two); it now uses a shift and a mask. fdiv.s and fsqrt.s were already lane after lane.
+
 ---
 
 ## Sources (read 2026-11-29)

@@ -18,12 +18,11 @@ def test_kernel(name):
 DIV = list(M.DIVERGENT) if V >= 2 else []
 
 
-@pytest.mark.parametrize("reconv", ["minsp", "ipdom"])
 @pytest.mark.parametrize("name", DIV)
-def test_divergent(name, reconv):
-    res = coretest.run(M.DIVERGENT[name](V), V, f"{name}_{reconv}", reconv=reconv)
+def test_divergent(name):
+    res = coretest.run(M.DIVERGENT[name](V), V, name)
     c = res["counters"]
-    print(f"{name} {reconv}: cycles={c['cycles']} simt_eff={c['lanes'] / (8 * c['issued']):.3f}")
+    print(f"{name}: cycles={c['cycles']} simt_eff={c['lanes'] / (8 * c['issued']):.3f}")
 
 
 MEM = list(M.MEMSYS) if V >= 3 else []

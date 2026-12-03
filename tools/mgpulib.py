@@ -109,7 +109,6 @@ class Launch:
     # Several launches in order (for example the stages of a sort). Each step writes its own
     # argument block at argp, then launches with its bdim and gdim. Empty: one launch.
     steps: list[tuple[bytes, int, int]] = field(default_factory=list)
-    ipdom: dict | None = None  # reconvergence table, filled by run_* for the IPDOM scheme
 
     def launches(self) -> list[tuple[bytes | None, int, int]]:
         return self.steps or [(None, self.bdim, self.gdim)]
@@ -594,13 +593,9 @@ FPK = {"sgemm_n": sgemm_n, "sgemm_t": sgemm_t, "fpmix": fpmix, "histo": histo,
 
 
 # ---- ISA simulator runner --------------------------------------------------------------
-def run_isa(launch: Launch, version: int, trace: list | None = None, reconv: str = "minsp"):
+def run_isa(launch: Launch, version: int, trace: list | None = None):
     """Run a Launch on the ISA simulator. Returns (outputs, stats summed over launches)."""
-    if reconv == "ipdom" and launch.ipdom is None:
-        import ipdom
-        launch.ipdom = ipdom.build(launch.elf, version)
-    cfg = mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw, reconv=reconv,
-                          ipdom=launch.ipdom)
+    cfg = mgpu_isa.Config(version=version, imem_words=1 << launch.imem_aw)
     m = mgpu_isa.Machine(cfg)
     img = load_elf(launch.elf, 1 << launch.imem_aw)
     m.load_imem(img.imem)

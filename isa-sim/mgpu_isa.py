@@ -4,10 +4,9 @@ The simulator executes the MGPU ISA (docs/SPEC.md section 4) warp by warp, with 
 It follows the same rules as the RTL where the rules are visible in a trace:
   - Warp order: round-robin, one warp instruction per pick.
   - v0, v1: one PC per warp; a branch that splits the active lanes is a DIVERGENCE fault.
-  - v2+: one PC and one call depth per thread. Reconvergence scheme (Config.reconv):
-      "minsp": issue the lanes with the smallest key (15 - depth, pc)       (D-08)
-      "ipdom": stack of {mask, reconvergence pc}; inside the top entry, the lanes with the
-               smallest pc issue; a divergent branch pushes {active lanes, ipdom(pc)}  (D-22)
+  - v2+: one PC and one call depth per thread. The lanes with the smallest key
+    (15 - depth, pc) issue: MinSP-PC (D-08). (The IPDOM scheme of v2-v5 is removed in v6;
+    the tags v2-v5 keep it.)
   - Fault priority: illegal, ecall/ebreak, memory (lowest lane; misaligned first),
     divergence, fetch fault on the next PC.
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
@@ -56,7 +55,6 @@ AMO_OPS = {
     0b11000: lambda o, v: min(o, v),                                    # amominu
     0b11100: lambda o, v: max(o, v),                                    # amomaxu
 }
-IPDOM_DEPTH = 8             # stack entries per warp, base entry included (= RTL IpdomDepth)
 
 
 class Fault(Exception):
@@ -75,8 +73,6 @@ class Config:
     stack_bytes: int = 256
     core_id: int = 0
     imem_words: int = IMEM_WORDS     # 2048 on the board; compliance builds use more
-    reconv: str = "minsp"            # v2+: "minsp" or "ipdom"
-    ipdom: dict | None = None        # ipdom scheme: branch pc -> reconvergence pc (None: exit)
 
     @property
     def diverge(self) -> bool:
@@ -302,7 +298,7 @@ def branch_taken(f3: int, a: int, b: int) -> bool:
 
 
 class BlockState:
-    """Thread state of one block: registers, PCs, call depths, live bits, IPDOM stacks."""
+    """Thread state of one block: registers, PCs, call depths, live bits."""
 
     def __init__(self, nt: int, entry: int, bdim: int):
         self.regs = [[0] * 32 for _ in range(nt)]
@@ -377,9 +373,6 @@ class Machine:
         nw, nl = cfg.num_warps, cfg.num_lanes
         nt = nw * nl
         st = BlockState(nt, entry, bdim)
-        # IPDOM base entry: all live lanes, no reconvergence pc.
-        st.stack = [[(sum(1 << l for l in range(nl) if st.live[w * nl + l]), None)]
-                    for w in range(nw)]
         st.at_bar = [False] * nw
         rr = nw - 1
         while True:
@@ -400,26 +393,16 @@ class Machine:
                 st.at_bar[pick] = True
 
     def _select(self, warp: int, st: "BlockState") -> list[int]:
-        """Lanes that issue next in this warp (D-08, D-22)."""
+        """Lanes that issue next in this warp: MinSP-PC (D-08)."""
         cfg = self.cfg
         nl = cfg.num_lanes
         base = warp * nl
         live = [l for l in range(nl) if st.live[base + l]]
         if not cfg.diverge:
             return live
-        if cfg.reconv == "minsp":
-            key = {l: (15 - st.depth[base + l], st.pcs[base + l]) for l in live}
-            kmin = min(key.values())
-            return [l for l in live if key[l] == kmin]
-        stack = st.stack[warp]
-        while True:
-            mask, rpc = stack[-1]
-            elig = [l for l in live if mask >> l & 1 and st.pcs[base + l] != rpc]
-            if elig or len(stack) == 1:
-                break
-            stack.pop()   # every thread of the top entry reached its reconvergence pc
-        pmin = min(st.pcs[base + l] for l in elig)
-        return [l for l in elig if st.pcs[base + l] == pmin]
+        key = {l: (15 - st.depth[base + l], st.pcs[base + l]) for l in live}
+        kmin = min(key.values())
+        return [l for l in live if key[l] == kmin]
 
     def _csr(self, csr: int, warp: int, lane: int, bid, bdim, gdim, argp) -> int:
         cfg = self.cfg
@@ -543,15 +526,6 @@ class Machine:
                     fault(FETCH_MISALIGNED, lane)
                 if npc[lane] >= 4 * cfg.imem_words:
                     fault(FETCH_ACCESS, lane)
-
-        # IPDOM: a divergent instruction pushes {active lanes, its reconvergence pc}.
-        if cfg.diverge and cfg.reconv == "ipdom" and len(targets) > 1:
-            rpc = (cfg.ipdom or {}).get(pc)
-            stack = st.stack[warp]
-            if rpc != stack[-1][1]:
-                if len(stack) >= IPDOM_DEPTH:
-                    fault(STACK_OVERFLOW)
-                stack.append((sum(1 << l for l in act), rpc))
 
         # Commit.
         size = d.f3 & 3

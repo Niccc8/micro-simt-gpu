@@ -1,6 +1,7 @@
 `default_nettype none
-// mgpu_divsq - Divide and square root for one lane: RV32M div/divu/rem/remu (v1) and
-//              single-precision fdiv.s and fsqrt.s (v5, D-48).
+// mgpu_divsq - Divide and square root: RV32M div/divu/rem/remu (v1) and single-precision
+//              fdiv.s and fsqrt.s (v5, D-48). One shared instance; the core runs the active
+//              lanes through it one after another (v6, D-55).
 //
 // Purpose:     All modes share one 33-bit subtractor and the three 32-bit registers.
 //              Integer: radix-2 restoring division of the operand magnitudes, then the sign
@@ -9,10 +10,7 @@
 //              cycle; radix-2 recurrence (32 quotient bits, or 25 root bits); normalize the
 //              result by at most one bit; denormalize one bit per cycle if the result is
 //              subnormal; round (mgpu_fpround.vh).
-//              Parameters (v5 area, D-48): the core has one integer-only instance per lane
-//              (HasFp = 0) and one shared FP-only instance (HasInt = 0). A start with fp_i != 0
-//              on an integer-only instance only holds the raw operands (opa_o, opb_o; op_i must
-//              be an unsigned code) for the shared FP unit, and wr_i writes its result to y_o.
+//              HasFp = 0 removes the FP modes (cores without Zfinx).
 // Ports:       start_i loads a_i (rs1), b_i (rs2), op_i = funct3[1:0] (integer: 0 div,
 //              1 divu, 2 rem, 3 remu), fp_i (0 integer, 1 fdiv, 2 fsqrt), rm_i (resolved
 //              rounding mode, 0-4).
@@ -22,12 +20,9 @@
 // Latency:     Integer: 34 cycles. FP with normal operands and result: 36 (fdiv) or
 //              29 (fsqrt) cycles; each subnormal operand or result adds up to 26 cycles.
 //              Special operands (NaN, infinity, zero; negative for fsqrt): 2 cycles.
-// Assumptions: A start_i while busy_o is 1 restarts the unit (the core starts the lanes
-//              before its fault check; a fault cancels the instruction, not the start).
-//              wr_i is not asserted together with start_i or while the unit is busy.
+// Assumptions: start_i only while busy_o is 0.
 module mgpu_divsq #(
-  parameter integer HasInt = 1,
-  parameter integer HasFp  = 1
+  parameter integer HasFp = 1
 ) (
   input  wire        clk_i,
   input  wire        rst_ni,
@@ -40,13 +35,7 @@ module mgpu_divsq #(
   output reg         done_o,
   output wire        busy_o,
   output reg  [31:0] y_o,
-  output reg  [4:0]  fl_o,
-  /* verilator lint_off UNUSEDSIGNAL */   // used by integer-only instances only
-  input  wire        wr_i,
-  input  wire [31:0] wdata_i,
-  /* verilator lint_on UNUSEDSIGNAL */
-  output wire [31:0] opa_o,
-  output wire [31:0] opb_o
+  output reg  [4:0]  fl_o
 );
   `include "mgpu_fpround.vh"
 
@@ -69,8 +58,6 @@ module mgpu_divsq #(
   reg [23:0]        mant_q;
 
   assign busy_o = state_q != S_IDLE;
-  assign opa_o  = a_q;
-  assign opb_o  = div_q;
   wire   fpm    = (HasFp != 0) && fp_i != 2'd0;   // FP operation in this instance
 
   // ---------------------------------------------------------------------------------------
@@ -159,8 +146,7 @@ module mgpu_divsq #(
       done_o <= 1'b0;
       if (start_i) begin
           if (!fpm) begin
-            // Integer division, or (FP code on an integer-only instance) hold the operands.
-            state_q    <= (fp_i == 2'd0 && HasInt != 0) ? S_IDIV : S_IDLE;
+            state_q    <= S_IDIV;
             count_q    <= 6'd33;
             quot_q     <= a_mag;
             rem_q      <= 32'd0;
@@ -184,7 +170,6 @@ module mgpu_divsq #(
             state_q <= spec ? S_SPEC : S_NORM;
           end
       end else begin
-      if (wr_i && HasFp == 0) y_o <= wdata_i;
       case (state_q)
         S_IDLE: ;
 

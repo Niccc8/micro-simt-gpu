@@ -35,13 +35,13 @@ def read_dump(path: Path, count_hw: int) -> bytes:
 
 
 def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = None,
-        reconv: str = "minsp", params: dict | None = None, launch_delay: int = 0) -> dict:
+        params: dict | None = None, launch_delay: int = 0) -> dict:
     """Run on the ISA simulator and the RTL and compare everything. Returns the RTL result."""
     ref_trace: list[str] = []
     ref_fault = None
     stats = None
     try:
-        ref_outs, stats = M.run_isa(launch, version, ref_trace, reconv=reconv)
+        ref_outs, stats = M.run_isa(launch, version, ref_trace)
         launch.check(ref_outs)
     except mgpu_isa.Fault as f:
         ref_fault = f
@@ -67,16 +67,7 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
            "steps": [{"args": None if a is None else [int.from_bytes(a[i:i + 4], "little")
                                                       for i in range(0, len(a), 4)],
                       "bdim": b, "gdim": g} for a, b, g in launch.launches()],
-           "tab": []}
-    if reconv == "ipdom":
-        if launch.ipdom is None:
-            import ipdom
-            launch.ipdom = ipdom.build(launch.elf, version)
-        aw = launch.imem_aw
-        job["tab"] = [0] * ((img.text_bytes + 3) // 4)
-        for pc, rpc in launch.ipdom.items():
-            if rpc is not None and pc // 4 < len(job["tab"]):
-                job["tab"][pc // 4] = (1 << aw) | (rpc // 4)
+           }
     job["launch_delay"] = launch_delay   # idle cycles before each launch (refresh phase)
     json.dump(job, open(jobdir / "job.json", "w"))
     for p in ("trace.txt", "result.json", "dump.hex"):
@@ -86,8 +77,7 @@ def run(launch: M.Launch, version: int, tag: str, expect_fault: int | None = Non
     if backdoor:
         plus.append(f"+imem_load={jobdir / 'imem.hex'}")
     sim.run("sim_top", "cocotb_core",
-            parameters={"ImemAw": launch.imem_aw, "Reconv": int(reconv == "ipdom"),
-                        **(params or {})},
+            parameters={"ImemAw": launch.imem_aw, **(params or {})},
             defines={"MGPU_TRACE": 1, "MGPU_SIM": 1,
                      **({"MGPU_PROBE": 1} if os.environ.get("MGPU_PROBE") else {})},
             plusargs=plus,

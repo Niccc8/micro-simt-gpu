@@ -71,51 +71,45 @@ def collect_sim(tools: dict) -> None:
     import mgpulib as M
     import sim
     rows = []
-    runs = [(name, fn, "minsp", name) for name, fn in M.BENCHMARKS.items()]
+    # Divergent kernels keep the "[minsp]" label of v2-v5 (one scheme from v6 on, D-54).
+    runs = [(name, fn, name) for name, fn in M.BENCHMARKS.items()]
     if VERSION >= 2:
-        runs += [(name, fn, r, f"{name}[{r}]") for name, fn in M.DIVERGENT.items()
-                 for r in ("minsp", "ipdom")]
+        runs += [(name, fn, f"{name}[minsp]") for name, fn in M.DIVERGENT.items()]
     if VERSION >= 3:
-        runs += [(name, fn, "minsp", name) for name, fn in M.MEMSYS.items()]
+        runs += [(name, fn, name) for name, fn in M.MEMSYS.items()]
     if VERSION >= 5:
-        runs += [(name, fn, "minsp", name) for name, fn in M.FPK.items()]
-    runs = [(n, f, r, lab, {}) for n, f, r, lab in runs]
+        runs += [(name, fn, name) for name, fn in M.FPK.items()]
+    runs = [(n, f, lab, {}) for n, f, lab in runs]
     if "--phases" in sys.argv:
         # saxpy_gs at 13 refresh phases: idle cycles before the launch, over one refresh
         # interval (389 cycles at 50 MHz). The board starts at an arbitrary phase.
-        runs = [("saxpy_gs", M.saxpy_gs, "minsp", f"phase:saxpy_gs:{d}", {"launch_delay": d})
+        runs = [("saxpy_gs", M.saxpy_gs, f"phase:saxpy_gs:{d}", {"launch_delay": d})
                 for d in [0] + [30 * i for i in range(1, 13)]]
     if VERSION >= 4 and "--sweeps" in sys.argv:
-        # IPC against resident warps (block size 8 x w), round-robin and greedy-then-oldest.
+        # IPC against resident warps (block size 8 x w).
         sweep = {"matmul_g": lambda v, b: M.matmul_g(v, n=32, bdim=b),
                  "saxpy_gs": lambda v, b: M.saxpy_gs(v, n=4096, bdim=b, gdim=1),
                  "alu_loop": lambda v, b: M.alu_loop(v, threads=4 * b, bdim=b)}
         for k, f in sweep.items():
-            for sched in (0, 1):
-                for w in range(1, 9):
-                    runs.append((k, (lambda v, f=f, b=8 * w: f(v, b)), "minsp",
-                                 f"ipc_warps:{k}:{('rr', 'gto')[sched]}:{w}", {"Sched": sched}))
-        # Ablation: LSU slots (1 = one load instruction in flight) and scheduler.
+            for w in range(1, 9):
+                runs.append((k, (lambda v, f=f, b=8 * w: f(v, b)), f"ipc_warps:{k}:rr:{w}", {}))
+        # Ablation: LSU slots (1 = one load instruction in flight).
         for k in ("matmul_n", "saxpy_i", "transpose_p9", "matmul_t"):
             fn = {**M.BENCHMARKS, **M.MEMSYS}[k]
             for slots in (1, 2, 4):
-                for sched in (0, 1):
-                    runs.append((k, fn, "minsp",
-                                 f"ablation:{k}:slots{slots}:{('rr', 'gto')[sched]}",
-                                 {"LsuSlots": slots, "Sched": sched}))
-    for name, fn, reconv, label, params in runs:
+                runs.append((k, fn, f"ablation:{k}:slots{slots}:rr", {"LsuSlots": slots}))
+    for name, fn, label, params in runs:
         launch = fn(VERSION)
         seed = sim.pick_seed()
         os.environ["MGPU_SEED"] = str(seed)
         rtl_params = {k: v for k, v in params.items() if k != "launch_delay"}
-        res = coretest.run(launch, VERSION, label.replace(":", "_"), reconv=reconv,
-                           params=rtl_params, launch_delay=params.get("launch_delay", 0))
+        res = coretest.run(launch, VERSION, label.replace(":", "_"), params=rtl_params, launch_delay=params.get("launch_delay", 0))
         c = res["counters"]
         cyc, iss = c["cycles"], c["issued"]
         extra = "".join(f" {k}={v}" for k, v in params.items())
         rows.append({**base_row(tools), "seed": seed,
                      "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz"
-                               + (f" reconv={reconv}" if VERSION >= 2 else "") + extra,
+                               + (" reconv=minsp" if VERSION >= 2 else "") + extra,
                      "kernel": label, "size": json.dumps(launch.meta), "bdim": launch.bdim,
                      "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
                      "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],
@@ -174,13 +168,9 @@ def quartus_row(tools: dict, rev: str = "mgpu", qdir: Path = QDIR,
 
 def collect_synth(tools: dict) -> None:
     rows = []
-    q = quartus_row(tools, reconv="minsp" if VERSION >= 2 else "")
+    q = quartus_row(tools, reconv="minsp" if VERSION >= 2 else "")   # one scheme from v6 (D-54)
     if q:
         rows.append(q)
-    if VERSION >= 2:
-        qi = quartus_row(tools, "mgpu_ipdom", QDIR.parent / "output_files_ipdom", "ipdom")
-        if qi:
-            rows.append(qi)
     for top in ("mgpu_top", "mgpu_core"):
         y = json.loads(sh(["python3", str(ROOT / "synth/yosys_area.py"), top]).splitlines()[-1])
         r = {k: "" for k in (q or {})} if q else {}

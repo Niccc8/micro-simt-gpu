@@ -96,7 +96,7 @@ An invalid `frm` with dynamic rounding is an illegal instruction of the lowest s
 ## 5. Microarchitecture
 
 ### 5.1 Pipeline (v1 onwards)
-1. **Schedule.** Pick a ready warp one cycle ahead and register the pick **[Δ D-09, R4]**. Round-robin in v1. v4 builds greedy-then-oldest as an option; round-robin stays the default because it measured faster with the barrel rule **[Δ D-45]**.
+1. **Schedule.** Pick a ready warp one cycle ahead and register the pick **[Δ D-09, R4]**. Round-robin in v1. v4 builds greedy-then-oldest as an option; round-robin stays the default because it measured faster with the barrel rule **[Δ D-45]**. v6 removes the option **[Δ D-54]**.
 2. **Fetch.** Read the instruction at the warp's stored PC from IMEM.
 3. **Decode.**
 4. **Register read.** Two M9K copies per lane (two read ports) **[Δ D-07]**. R4 FP reads rs3 in a second cycle **[Δ D-12, E2]**.
@@ -111,7 +111,7 @@ Each thread has a PC and a 4-bit call-depth counter.
 Each cycle the warp issues the instruction of the threads with the smallest key {15 − depth, PC}. This is MinSP-PC (Collange).
 `jal`/`jalr` with rd ∈ {x1, x5} increment the depth. `jalr` with rs1 ∈ {x1, x5} and rd = x0 decrement it.
 Writeback computes the next key and mask per warp, off the fetch path.
-v2 also builds an IPDOM stack variant (parameter `Reconv = 1`). Its reconvergence PCs come from a side table that the ELF post-pass makes **[Δ D-22, G8]**. A stack entry holds {mask, reconvergence pc}; the lowest-PC lanes of the top entry issue **[Δ D-22a]**. The host writes the table at 0x0100_0000.
+v2 also builds an IPDOM stack variant (parameter `Reconv = 1`). Its reconvergence PCs come from a side table that the ELF post-pass makes **[Δ D-22, G8]**. A stack entry holds {mask, reconvergence pc}; the lowest-PC lanes of the top entry issue **[Δ D-22a]**. The host writes the table at 0x0100_0000. v6 removes the IPDOM variant and its table; MinSP-PC is the only scheme **[Δ D-54]**.
 Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 
 ### 5.3 Memory system
