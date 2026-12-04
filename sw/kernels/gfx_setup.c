@@ -5,8 +5,9 @@
  * P = (16x + 8, 16y + 8) of pixel (x, y) is (Xb - Xa)(Py - Ya) - (Yb - Ya)(Px - Xa); as a plane
  * in (x, y) it has integer coefficients. The weight of vertex i is edge i / a2, so depth and
  * intensity are planes too: they are computed in single precision and stored in fixed point.
- * The tile box is the screen box of the vertices, clamped to the screen; a box outside the
- * screen is culled. Magnitudes: |X| < 2^13 for vertices near the screen, so the edge values
+ * The box is the pixel box of the vertices, clamped to the screen (x in units of 2 pixels,
+ * which is exact for the 8-pixel warp blocks of the rasterizer); a box outside the screen
+ * is culled. Magnitudes: |X| < 2^13 for vertices near the screen, so the edge values
  * stay below 2^28. */
 #include "mgpu.h"
 #include "gfx.h"
@@ -17,11 +18,10 @@ static inline int32_t snap(float c)
     return (int32_t)(f + (f < 0.0f ? -0.5f : 0.5f));   /* round half away from zero */
 }
 
-static inline int32_t tile_of(int32_t c, int32_t hi)
+static inline uint32_t pix_of(int32_t c, int32_t hi)
 {
     c >>= 4;                                            /* 1/16 pixel to pixel (floor) */
-    c = c < 0 ? 0 : c > hi ? hi : c;
-    return c / GFX_TILE;
+    return (uint32_t)(c < 0 ? 0 : c > hi ? hi : c);
 }
 
 MGPU_KERNEL(const gfx_args_t *p)
@@ -68,7 +68,6 @@ MGPU_KERNEL(const gfx_args_t *p)
     r->l[0] = (int32_t)(la * 1048576.0f);
     r->l[1] = (int32_t)(lb * 1048576.0f);
     r->l[2] = (int32_t)(lc * 1048576.0f);
-    uint32_t tx0 = tile_of(minx, GFX_W - 1), tx1 = tile_of(maxx, GFX_W - 1);
-    uint32_t ty0 = tile_of(miny, GFX_H - 1), ty1 = tile_of(maxy, GFX_H - 1);
-    r->box = tx0 | (ty0 << 8) | (tx1 << 16) | (ty1 << 24);
+    r->box = (pix_of(minx, GFX_W - 1) >> 1) | (pix_of(maxx, GFX_W - 1) >> 1) << 8 |
+             pix_of(miny, GFX_H - 1) << 16 | pix_of(maxy, GFX_H - 1) << 24;
 }

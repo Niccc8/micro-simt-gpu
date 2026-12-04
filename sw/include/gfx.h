@@ -1,15 +1,16 @@
-/* gfx.h - Data layout of the v5 3D demo (docs/v5.md section 4).
+/* gfx.h - Data layout of the 3D demo (v5, docs/v5.md section 4; v6 pixel box, warp blocks).
  *
  * Pipeline, one launch each:
  *   gfx_vertex  one thread per vertex: rotate, translate, project to the 320 x 240 screen,
  *               Lambert intensity of the vertex normal.
  *   gfx_setup   one thread per triangle: snap the vertices to 1/16 pixel, back-face and
  *               screen cull, integer edge functions, fixed-point planes of depth (2^24) and
- *               intensity (2^20), tile box.
+ *               intensity (2^20), pixel box.
  *   gfx_bin     one block: triangles per 16 x 16 tile with shared-memory atomics, prefix sum,
  *               lists of triangle numbers per tile.
- *   gfx_raster  one block per tile, 4 pixels per thread, integer arithmetic only: edge test,
- *               depth test, intensity; writes the tile to the framebuffer.
+ *   gfx_raster  one block per tile; each warp covers an 8 x 4 pixel block (a column of 4
+ *               pixels per thread) and skips the triangles whose box misses it; integer
+ *               arithmetic only: edge test, depth test, intensity; writes the tile.
  * All raster planes are integers at pixel (x, y): value = a * x + b * y + c, evaluated at the
  * pixel center. A pixel is inside a triangle when its three edge values are >= 0. Integer
  * edges on snapped vertices are exact, so two triangles with a common edge leave no gap. */
@@ -37,7 +38,7 @@ typedef struct {            /* triangle record for the rasterizer: 64 bytes */
     int32_t e[9];           /* edge i at pixel (x, y) = e[3i] x + e[3i+1] y + e[3i+2] */
     int32_t z[3];           /* depth plane, 2^24 = 1.0 (larger = nearer) */
     int32_t l[3];           /* intensity plane, 2^20 = 1.0 */
-    uint32_t box;           /* tile box {ty1, tx1, ty0, tx0} (bytes); 0xFFFFFFFF: culled */
+    uint32_t box;           /* pixel box {y1, y0, x1 / 2, x0 / 2} (bytes); 0xFFFFFFFF: culled */
 } gfx_tri_t;
 
 typedef struct {            /* arguments of all four kernels */
