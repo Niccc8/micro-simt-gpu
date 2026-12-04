@@ -172,17 +172,21 @@ module mgpu_core #(
   reg              s_v, f_v, r_v, x_v, m_v, w_v;
   reg              s_bub, f_bub, r_bub, x_bub, m_bub, w_bub;
   reg [WarpW-1:0]  s_w, f_w, r_w, x_w, m_w, w_w;
-  reg [ImemAw-1:0] s_pc, f_pc, r_pc, x_pc, m_pc;
+  reg [ImemAw-1:0] f_pc, r_pc, x_pc, m_pc;
   /* verilator lint_off UNUSEDSIGNAL */   // used by the retire trace only
   reg [ImemAw-1:0] w_pc;
   /* verilator lint_on UNUSEDSIGNAL */
-  reg [NL-1:0]     s_act, f_act, r_act, x_act, m_act, w_act;
+  reg [NL-1:0]     f_act, r_act, x_act, m_act, w_act;
   reg [31:0]       r_instr;
   /* verilator lint_off UNUSEDSIGNAL */   // X uses register and funct fields; R decodes the rest
   reg [31:0]       x_instr;
   /* verilator lint_on UNUSEDSIGNAL */
 
-  assign imem_addr_o = s_pc;   // F: the fetch address comes from the S registers
+  // S registers only the picked warp (v6 timing); its issue PC and mask are read in this
+  // cycle. They cannot change meanwhile: a warp is not picked while its selection is pending.
+  wire [ImemAw-1:0] s_pc  = wpc_m[s_w];
+  wire [NL-1:0]     s_act = wact_q[s_w*NL +: NL];
+  assign imem_addr_o = s_pc;   // F: the fetch address
 
   // ---------------------------------------------------------------------------------------
   // R: operand select from the register file.
@@ -840,8 +844,6 @@ module mgpu_core #(
         rr_q         <= pick;
         infl_q[pick] <= 1'b1;
         s_w          <= pick;
-        s_pc         <= wpc_m[pick];
-        s_act        <= wact_q[pick*NL +: NL];
       end
       // F
       f_v <= s_v; f_bub <= s_bub; f_w <= s_w; f_pc <= s_pc; f_act <= s_act;

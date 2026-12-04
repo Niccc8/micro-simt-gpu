@@ -6,10 +6,11 @@
 //              v6 launch queue: the controller reads 16-byte commands from SDRAM and runs
 //              them without the host: LAUNCH, SHOW (framebuffer at the next vertical sync),
 //              JUMP, END.
-// Ports:       bus_*: register access from host_if (region 0xF). bus_ack_o pulses one cycle
-//              after bus_req_i, with bus_rdata_o.
+// Ports:       bus_*: register access from host_if (region 0xF); bus_req_i stays high until
+//              bus_ack_o. A write acts in the first cycle; bus_ack_o pulses two cycles after
+//              bus_req_i, with bus_rdata_o (v6: the counter word is registered first).
 //              core_*: block start and completion. ev_*: counter events.
-// Latency:     Register access: 1 cycle. Block dispatch: 1 cycle after the previous block.
+// Latency:     Register access: 2 cycles. Block dispatch: 1 cycle after the previous block.
 // Assumptions: The host does not write launch parameters while status.busy is 1.
 //
 // Register map (byte offset from 0xF000_0000):
@@ -112,12 +113,15 @@ module mgpu_ctrl #(
   assign status_o = {q_on_q, fault_q, done_q, busy_q};
   assign entry_o  = entry_q[ImemAw+1:2];
 
-  wire host_launch = bus_req_i && !bus_ack_o && bus_we_i && bus_addr_i == 12'h008 &&
+  // The first cycle of a register access (writes act in it); ph_q marks the second.
+  reg  ph_q;
+  wire first = bus_req_i && !bus_ack_o && !ph_q;
+  wire host_launch = first && bus_we_i && bus_addr_i == 12'h008 &&
                      bus_wdata_i[0] && !busy_q && !q_on_q;
   wire launch = host_launch || q_launch_q;
   // Counters clear at a host launch and when the queue starts.
   wire cnt_clr = host_launch ||
-                 (bus_req_i && !bus_ack_o && bus_we_i && bus_addr_i == 12'h044 && bus_wdata_i[0]);
+                 (first && bus_we_i && bus_addr_i == 12'h044 && bus_wdata_i[0]);
 
   // Counter increments, registered (v6 timing: the events come from deep core logic). An
   // event counts one cycle late, and only if it came while busy.
@@ -134,7 +138,12 @@ module mgpu_ctrl #(
   wire bad_cfg = bdim_o == 32'd0 || bdim_o > NumWarps * NumLanes ||
                  entry_q[31:ImemAw+2] != {(30-ImemAw){1'b0}} || entry_q[1:0] != 2'd0;
 
-  // Register read mux.
+  // Register read mux. The counter word is selected in the first cycle (cnt_rd_q).
+  reg [31:0] cnt_rd_q;
+  always @(posedge clk_i)
+    cnt_rd_q <= ({27'd0, bus_addr_i[7:3]} >= NumCnt) ? 32'd0 :
+                bus_addr_i[2] ? {24'd0, cnt_q[bus_addr_i[7:3]*40 + 32 +: 8]}
+                              : cnt_q[bus_addr_i[7:3]*40 +: 32];
   reg [31:0] rd;
   always @(*) begin
     case (bus_addr_i)
@@ -155,10 +164,7 @@ module mgpu_ctrl #(
       12'h040: rd = q_pc_q;
       12'h048: rd = shown_q;
       default: begin
-        rd = 32'd0;
-        if (bus_addr_i[11:8] == 4'h1 && {27'd0, bus_addr_i[7:3]} < NumCnt)
-          rd = bus_addr_i[2] ? {24'd0, cnt_q[bus_addr_i[7:3]*40 + 32 +: 8]}
-                             : cnt_q[bus_addr_i[7:3]*40 +: 32];
+        rd = (bus_addr_i[11:8] == 4'h1) ? cnt_rd_q : 32'd0;
       end
     endcase
   end
@@ -166,6 +172,7 @@ module mgpu_ctrl #(
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       bus_ack_o    <= 1'b0;
+      ph_q         <= 1'b0;
       busy_q       <= 1'b0;
       done_q       <= 1'b0;
       fault_q      <= 1'b0;
@@ -182,11 +189,12 @@ module mgpu_ctrl #(
     end else begin
       if (frame_i) frames_q <= frames_q + 32'd1;
       q_launch_q <= 1'b0;
-      bus_ack_o    <= bus_req_i && !bus_ack_o;
+      ph_q         <= first;
+      bus_ack_o    <= ph_q;
       bus_rdata_o  <= rd;
       core_start_o <= 1'b0;
 
-      if (bus_req_i && !bus_ack_o && bus_we_i) begin
+      if (first && bus_we_i) begin
         case (bus_addr_i)
           12'h010: entry_q <= bus_wdata_i;
           12'h014: argp_o  <= bus_wdata_i;

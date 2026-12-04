@@ -9,8 +9,8 @@
 //              DramPhasePs so that the SDRAM samples commands in the middle of their valid window.
 //              KEY[0] is the reset button (active low). LEDR[2:0] = {fault, done, busy}.
 module de10lite_top #(
-  parameter integer ClkMul      = 2,     // v6: 100 MHz
-  parameter integer ClkDiv      = 1,
+  parameter integer ClkMul      = 3,     // v6: 75 MHz (50 MHz * 3 / 2)
+  parameter integer ClkDiv      = 2,
   parameter         DramPhasePs = "-3000"
 ) (
   input  wire        MAX10_CLK1_50,

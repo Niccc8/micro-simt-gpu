@@ -25,6 +25,7 @@ async def run_kernel(dut):
     await start(dut)
     await host.write(0, job["imem"])
     total: dict[str, int] = {}
+    per_step: list[dict[str, int]] = []
     if job.get("queue"):
         await run_queue(dut, host, job)
         return
@@ -43,11 +44,12 @@ async def run_kernel(dut):
             waited += 256
             assert waited < job.get("max_cycles", 50_000_000), "kernel timeout"
         status = await host.reg("status")
-        for k, v in (await host.counters()).items():
+        per_step.append(await host.counters())
+        for k, v in per_step[-1].items():
             total[k] = total.get(k, 0) + v
         if status & 0b100:
             break
-    await finish(dut, host, job, status, total)
+    await finish(dut, host, job, status, total, per_step)
 
 
 async def run_queue(dut, host: Host, job: dict) -> None:
@@ -74,8 +76,9 @@ async def run_queue(dut, host: Host, job: dict) -> None:
     await finish(dut, host, job, await host.reg("status"), await host.counters())
 
 
-async def finish(dut, host: Host, job: dict, status: int, total: dict) -> None:
-    res = {"status": status, "counters": total}
+async def finish(dut, host: Host, job: dict, status: int, total: dict,
+                 per_step: list | None = None) -> None:
+    res = {"status": status, "counters": total, "steps": per_step or []}
     if status & 0b100:
         res["fault"] = {k: await host.reg("fault_" + k) for k in ("cause", "pc", "slot", "bid")}
     dut.dump_i.value = 1

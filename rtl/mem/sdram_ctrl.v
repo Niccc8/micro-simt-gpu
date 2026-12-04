@@ -107,7 +107,9 @@ module sdram_ctrl #(
 
   // Latched request
   reg         we_q;
+  /* verilator lint_off UNUSEDSIGNAL */   // bits [8:7] (bank) go through the hash at the latch
   reg [21:0]  line_q;
+  /* verilator lint_on UNUSEDSIGNAL */
   reg [127:0] wdata_q;
   reg [15:0]  wmask_q;
 
@@ -115,8 +117,10 @@ module sdram_ctrl #(
   // a multiple of 8 KB (one row in all banks) fall into different banks. The map is one to
   // one: the row and column bits are unchanged.
   wire [12:0] row  = line_q[21:9];
-  wire [1:0]  bank = line_q[8:7] ^ ((BankHash != 0) ? (row[1:0] ^ row[3:2] ^ row[5:4] ^ row[7:6] ^
-                     row[9:8] ^ row[11:10] ^ {1'b0, row[12]}) : 2'b00);
+  // v6 timing: the bank and the row-hit bit of the latched request are registered when it is
+  // latched (from the request inputs); ACT sets the hit bit.
+  reg  [1:0]  bank;
+  reg         row_hit;
   wire [6:0]  col8 = line_q[6:0];  // column / 8
 
   assign sd_cke_o  = 1'b1;
@@ -130,7 +134,6 @@ module sdram_ctrl #(
   assign req_ready_o = ((state_q == ST_IDLE) || last_beat) && !ref_due_q;
 
   wire [3:0] bank_onehot = 4'b0001 << bank;
-  wire       row_hit     = open_q[bank] && row_q[bank*13 +: 13] == row;
   wire       all_ras_ok  = tras_q == 16'd0;
   wire       pre_ok      = twr_q == 4'd0 && !rd_busy;   // no write recovery, no read data
   // A new read in ST_IDLE that hits an open row issues its READ at once. Writes take the
@@ -253,6 +256,8 @@ module sdram_ctrl #(
           end else if (req_valid_i) begin
             we_q    <= req_we_i;
             line_q  <= req_line_i;
+            bank    <= in_bank;
+            row_hit <= open_q[in_bank] && row_q[in_bank*13 +: 13] == in_row;
             wdata_q <= req_wdata_i;
             wmask_q <= req_wmask_i;
             state_q <= ST_ACCESS;
@@ -315,6 +320,7 @@ module sdram_ctrl #(
             sd_a_o <= row;
             open_q <= open_q | bank_onehot;
             row_q[bank*13 +: 13]  <= row;
+            row_hit <= 1'b1;
             trc_q[bank*4 +: 4]    <= TRC[3:0];
             tras_q[bank*4 +: 4]   <= TRAS[3:0];
             wait_q  <= TRCD[15:0] - 16'd1;
@@ -340,6 +346,8 @@ module sdram_ctrl #(
             if (req_valid_i && !ref_due_q) begin
               we_q    <= req_we_i;
               line_q  <= req_line_i;
+              bank    <= in_bank;
+              row_hit <= open_q[in_bank] && row_q[in_bank*13 +: 13] == in_row;
               wdata_q <= req_wdata_i;
               wmask_q <= req_wmask_i;
               state_q <= ST_ACCESS;
