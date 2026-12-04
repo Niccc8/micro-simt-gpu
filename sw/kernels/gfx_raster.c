@@ -1,7 +1,7 @@
 /* gfx_raster.c - 3D demo, stage 4: one block per 16 x 16 tile (gfx.h).
  * v6: warp w covers the 8 x 4 block at column 8 (w & 1), row 4 (w >> 1) of the tile; thread
  * (lane) l has column x = block column + l and rows y0 .. y0 + 3. A warp skips a triangle
- * whose pixel box misses its block (the test is the same in all lanes: no divergence).
+ * whose box misses its block: bit w of the list entry (gfx_bin; the same in all lanes).
  * Integer arithmetic only (fixed-point planes from gfx_setup): each plane is evaluated at
  * row y0 and stepped by b per row. A pixel is inside when the three edge values are >= 0; it
  * takes the triangle when the depth is larger (nearer) than its best so far, so the first
@@ -23,17 +23,15 @@ MGPU_KERNEL(const gfx_args_t *p)
     uint32_t t = tid(), b = bid(), w = t >> 3;
     uint32_t bx = (b % GFX_TX) * GFX_TILE + 8 * (w & 1);      /* block column (warp) */
     uint32_t by = (b / GFX_TX) * GFX_TILE + 4 * (w >> 1);     /* block row (warp) */
-    uint32_t hx = bx >> 1;                                    /* in units of the box */
     int32_t x = (int32_t)(bx + (t & 7)), y = (int32_t)by;
     int32_t z0 = 0, z1 = 0, z2 = 0, z3 = 0;
     int32_t l0 = -1, l1 = -1, l2 = -1, l3 = -1;
     const uint32_t *e = &p->list[p->tile_off[b]], *end = e + p->tile_cnt[b];
     for (; e != end; e++) {
-        const gfx_tri_t *r = &p->tri[*e];
-        uint32_t box = r->box;
-        if ((box & 255) > hx + 3 || ((box >> 8) & 255) < hx ||
-            ((box >> 16) & 255) > by + 3 || (box >> 24) < by)
+        uint32_t en = *e;
+        if (!((en >> (16 + w)) & 1))
             continue;
+        const gfx_tri_t *r = &p->tri[en & 0xFFFF];
         int32_t w0 = r->e[0] * x + r->e[1] * y + r->e[2];
         int32_t w1 = r->e[3] * x + r->e[4] * y + r->e[5];
         int32_t w2 = r->e[6] * x + r->e[7] * y + r->e[8];

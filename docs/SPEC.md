@@ -124,7 +124,7 @@ Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 
 ### 5.4 Barrier and exit **[Δ D-19, G7]**
 `bar` blocks a warp until every warp with live threads in the block reaches a `bar`. Exited threads do not count.
-A warp whose live threads are not all at the same `bar` is a program error.
+A warp whose live threads are not all at the same `bar` is a program error. v6: a thread that executes `bar` waits until every live thread of its warp has executed a `bar`; then the warp is at the barrier **[Δ D-59]**.
 
 ## 6. Host interface and dispatch **[Δ D-03, E4]**
 

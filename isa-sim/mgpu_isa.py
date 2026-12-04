@@ -12,6 +12,9 @@ It follows the same rules as the RTL where the rules are visible in a trace:
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
   - v3+: SHARED window (16 KB per core, kept from block to block), interleaved LOCAL stacks
     (D-23), and `bar`: a warp at a barrier waits until every warp with live threads is at one.
+    v6 (D-59): a lane that executes `bar` waits (it leaves the issue selection) until every
+    live lane of its warp has executed a `bar`; only then is the warp at the barrier. (Before
+    v6 a `bar` of the lowest-PC lanes alone put the warp at the barrier.)
   - v5+: Zfinx single precision (SoftFloat 3e through fpref.py), per-thread fflags and frm
     (0 at block start), writable FP CSRs. An invalid frm with dynamic rounding is an illegal
     instruction of the lowest such lane, checked right after the decode check.
@@ -307,7 +310,7 @@ class BlockState:
         self.live = [t < bdim for t in range(nt)]
         self.fflags = [0] * nt
         self.frm = [0] * nt
-        self.stack: list = []
+        self.park = [False] * nt       # the lane executed `bar` and waits for its warp
         self.at_bar: list = []
 
 
@@ -390,14 +393,21 @@ class Machine:
             rr = pick
             act = self._select(pick, st)
             if self._step(pick, act, st, bid, bdim, gdim, argp, stats, trace) == "bar":
+                for l in act:
+                    st.park[pick * nl + l] = True
+            # The warp is at the barrier when all its live lanes wait (also after an exit).
+            lanes = range(pick * nl, (pick + 1) * nl)
+            if any(st.park[t] for t in lanes) and all(st.park[t] for t in lanes if st.live[t]):
                 st.at_bar[pick] = True
+                for t in lanes:
+                    st.park[t] = False
 
     def _select(self, warp: int, st: "BlockState") -> list[int]:
         """Lanes that issue next in this warp: MinSP-PC (D-08)."""
         cfg = self.cfg
         nl = cfg.num_lanes
         base = warp * nl
-        live = [l for l in range(nl) if st.live[base + l]]
+        live = [l for l in range(nl) if st.live[base + l] and not st.park[base + l]]
         if not cfg.diverge:
             return live
         key = {l: (15 - st.depth[base + l], st.pcs[base + l]) for l in live}

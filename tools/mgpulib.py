@@ -46,6 +46,12 @@ def build_kernel(src: str | Path, version: int, extra: list[str] | None = None) 
     # v5 (D-49): crt0 needs no register after the kernel returns, so s1-s11 are caller-saved
     # and the kernel prologue saves none of them (each save is a stack store and a reload).
     abi = [f"-fcall-used-s{i}" for i in range(1, 12)] if version >= 5 else []
+    # v6: keep blocks in source order (D-58): MinSP-PC issues the lowest PC first, so a branch
+    # body that the compiler moves after the join or the loop end lets the other lanes run
+    # ahead, and lanes meet again only later (lost SIMT efficiency, and a warp's lanes are
+    # not together where they exchange data through shared memory).
+    if version >= 6:
+        abi += ["-fno-reorder-blocks"]
     cmd = [GCC, f"-march={MARCH[version]}", "-mabi=ilp32", "-O2", "-mno-relax", *abi,
            "-nostdlib", "-ffreestanding", "-fno-tree-loop-distribute-patterns",
            "-I", str(ROOT / "sw/include"), "-T", str(ROOT / "sw/link.ld"),

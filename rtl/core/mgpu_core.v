@@ -117,6 +117,7 @@ module mgpu_core #(
   reg [NumWarps*NumLanes*5-1:0] ffl_q;     // fflags per thread
   reg [NumWarps*NumLanes*3-1:0] frm_q;     // frm per thread
   reg [NumWarps-1:0]          bar_q;       // warp waits at a barrier
+  reg [NumWarps*NL-1:0]       park_q;      // lane executed `bar`, waits for its warp (D-59)
   reg [NumWarps-1:0]          sbw_q;       // warp was replayed by the scoreboard
   reg [NumWarps*32-1:0]       hzm_q;       // the registers its replayed instruction needs
   reg [NumWarps*32-1:0]       sb_q;        // scoreboard: pending load or divide results
@@ -739,6 +740,10 @@ module mgpu_core #(
       new_live[cl] = old_live[cl] && !(w_exit && w_act[cl]);
     end
   end
+  // Barrier (v6, D-59): a lane that retires `bar` waits (it leaves the selection) until all
+  // live lanes of its warp have; then the warp is at the barrier and its lanes are free again.
+  wire [NL-1:0] park_new = (park_q[w_w*NL +: NL] | (w_bar ? w_act : {NL{1'b0}})) & new_live;
+  wire          at_bar   = park_new != {NL{1'b0}} && (new_live & ~park_new) == {NL{1'b0}};
 
   // Cycle 2, select: from the lane state that the commit registered (v6: a copy for this
   // stage, no warp multiplexer), choose the warp's next issue PC and mask. The split keeps
@@ -748,7 +753,7 @@ module mgpu_core #(
   reg [WarpW-1:0]      sel_w_q;
   reg [NL*ImemAw-1:0]  cur_pc;
   reg [NL*4-1:0]       cur_dep;
-  reg [NL-1:0]         cur_live;
+  reg [NL-1:0]         cur_live;       // the lanes that may issue: live and not waiting
 
   reg [NL*KeyW-1:0] keys;
   integer kl;
@@ -813,6 +818,7 @@ module mgpu_core #(
           end
         end
         bar_q <= {NumWarps{1'b0}};
+        park_q <= {NumWarps*NL{1'b0}};
         ffl_q <= {NumWarps*NL*5{1'b0}};
         frm_q <= {NumWarps*NL*3{1'b0}};
         sbw_q <= {NumWarps{1'b0}};
@@ -904,7 +910,10 @@ module mgpu_core #(
         live_q[w_w*NL +: NL]     <= new_live;
         sel_pend_q[w_w]          <= 1'b1;
         sel_w_q                  <= w_w;
-        cur_pc <= new_pc; cur_dep <= new_dep; cur_live <= new_live;
+        cur_pc <= new_pc; cur_dep <= new_dep;
+        cur_live <= at_bar ? new_live : new_live & ~park_new;
+        park_q[w_w*NL +: NL] <= at_bar ? {NL{1'b0}} : park_new;
+        if (at_bar) bar_q[w_w] <= 1'b1;
       end
       // Select (cycle 2): next issue PC and mask.
       if (sel_v_q) begin
@@ -931,9 +940,9 @@ module mgpu_core #(
       if (llu_commit && wb_we_q && wb_rd_q != 5'd0) sb_q[wb_w_q*32 + wb_rd_q] <= 1'b0;
       if (m_sb) sb_q[m_w*32 + m_rd] <= 1'b1;
 
-      // Barrier: a retired `bar` stops its warp. When every warp with live threads waits,
-      // all warps continue. (A warp that waits cannot retire another `bar` in that cycle.)
-      if (w_retire && w_bar) bar_q[w_w] <= 1'b1;
+      // Barrier: a warp whose live lanes all retired `bar` waits (commit, at_bar). When every
+      // warp with live threads waits, all warps continue. (A warp that waits cannot retire
+      // in that cycle.)
       if (bar_rel) bar_q <= {NumWarps{1'b0}};
 
       // Skid buffer: the registers load without the fault check; the valid bit waits for it.
@@ -1089,6 +1098,9 @@ module mgpu_core #(
         if (fcnt != 0) assert (infl_q[fw]);
         // v3: a warp that waits at a barrier has no instruction in flight.
         if (bar_q[fw]) assert (!infl_q[fw]);
+        // v6: only live lanes wait for their warp, and a warp at the barrier has none waiting.
+        assert ((park_q[fw*NL +: NL] & ~live_q[fw*NL +: NL]) == {NL{1'b0}});
+        if (bar_q[fw]) assert (park_q[fw*NL +: NL] == {NL{1'b0}});
       end
       // The short starts equal the general ones (v6: from registered fault terms).
       assert (x_park == (x_go && x_mem && sk_free));

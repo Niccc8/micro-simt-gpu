@@ -331,6 +331,14 @@ Sources are listed at the end with the date they were read.
 - **Arbiter:** one request register between the client multiplexer and the SDRAM controller (one cycle more per request).
 - **Long-instruction starts:** see docs/v6.md section 4.3.
 
+### D-58 Kernels keep their blocks in source order (v6)
+- **Problem:** MinSP-PC issues the lanes with the lowest PC first. GCC (-O2) moves some branch bodies after the join or after the loop end; the lanes that skip such a body then run ahead (in the 3D raster loop SIMT efficiency fell to 0.48).
+- **Choice:** v6 kernels build with `-fno-reorder-blocks`; the raster pixel update is branch free. Cycles of the other kernels change by less than 1 % [sim].
+
+### D-59 `bar` waits for all live lanes of a warp (v6)
+- **Bug (v3–v5):** a `bar` issued by the lowest-PC lanes alone put the warp at the barrier; lanes still in code at a higher PC then passed later barriers out of step (found with the parallel tile binning of the 3D demo: wrong lists in the ISA simulator and the RTL alike). SPEC section 5.4 says a barrier waits for every live thread.
+- **Choice:** a lane that retires `bar` waits (it leaves the issue selection, `park_q`); when all live lanes of the warp wait, the warp is at the barrier and its lanes are free again; the block releases as before. ISA simulator and RTL implement the same rule; tb/test_core.py test_bar_divergent covers it.
+
 ---
 
 ## Sources (read 2026-11-29)

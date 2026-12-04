@@ -49,7 +49,7 @@ typedef struct {            /* arguments of all four kernels */
     gfx_tri_t *tri;
     uint32_t *tile_cnt;     /* triangles per tile */
     uint32_t *tile_off;     /* first list entry per tile */
-    uint32_t *list;         /* triangle numbers, tile after tile */
+    uint32_t *list;         /* {warp-block mask << 16, triangle number}, tile after tile */
     uint16_t *fb;           /* framebuffer: {4'b0, R, G, B} */
     uint32_t nv, nt;
     float m[9];             /* rotation, row major */
