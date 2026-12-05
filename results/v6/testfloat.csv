@@ -1,0 +1,12 @@
+date,git,version,verilator,cocotb,gcc,yosys,testfloat,unit,op,rm,vectors,errors,source
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,div,0,7496192,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,div,1,7496192,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,div,2,7496192,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,div,3,7496192,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,div,4,7496192,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,idiv,0,4000484,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,sqrt,0,2000000,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,sqrt,1,2000000,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,sqrt,2,2000000,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,sqrt,3,2000000,0,sim
+2026-12-05T12:23:20,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,3e (RISC-V specialization),divsq,sqrt,4,2000000,0,sim

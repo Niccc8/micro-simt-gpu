@@ -7,6 +7,7 @@ Usage: python3 tools/report.py
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import matplotlib
@@ -95,11 +96,11 @@ def main() -> None:
         for v in versions:
             for k in div:
                 a, b = sim.get((v, f"{k}[minsp]")), sim.get((v, f"{k}[ipdom]"))
-                if a or b:
-                    md.append(f"| {v} | {k} | {a['simt_eff'] if a else '—'} | "
-                              f"{b['simt_eff'] if b else '—'} | "
-                              f"{int(a['cycles']):,} | {int(b['cycles']):,} |" if a and b else
-                              f"| {v} | {k} | {a and a['simt_eff']} | {b and b['simt_eff']} | | |")
+                if a or b:   # v6 has MinSP-PC only (D-54)
+                    def cell(r, f):
+                        return "—" if not r else f"{int(r[f]):,}" if f == "cycles" else r[f]
+                    md.append(f"| {v} | {k} | {cell(a, 'simt_eff')} | {cell(b, 'simt_eff')} | "
+                              f"{cell(a, 'cycles')} | {cell(b, 'cycles')} |")
         md.append("")
 
     # v3 memory system (sim): bandwidth, tiling, L1, bank conflicts.
@@ -294,7 +295,8 @@ def main() -> None:
                if k in vr]
         if fpk:
             md += [f"## FP, atomics and 3D demo, v{v} (sim)", "",
-                   "| Kernel | Cycles | FP peak % | Elements per cycle | Frames/s at 50 MHz | "
+                   "| Kernel | Cycles | FP peak % | Elements per cycle | "
+                   f"Frames/s at {75 if v >= 6 else 50} MHz | "
                    "FPU busy % |", "|---|---|---|---|---|---|"]
             for k in fpk:
                 r = vr[k]
@@ -303,6 +305,16 @@ def main() -> None:
                 md.append(f"| {k} | {int(r['cycles']):,} | {r.get('fp_peak_pct', '')} | "
                           f"{r.get('elem_per_cycle', '')} | {r.get('fps_at_clk', '')} | {busy} |")
             md.append("")
+        g = vr.get("gfx3d")
+        steps = json.loads(g["size"]).get("step_cycles") if g and g.get("size") else None
+        if v >= 6 and steps:
+            md += [f"3D demo stages, v{v} (sim, cycles): vertex {steps[0]:,}, setup "
+                   f"{steps[1]:,}, bin {steps[2]:,}, raster {steps[3]:,}; frame "
+                   f"{sum(steps):,} = {75e6 / sum(steps):.1f} frames/s at 75 MHz.", ""]
+        q = vr.get("queue_bitonic")
+        if q:
+            md += [f"Launch queue, v{v} (sim): the bitonic sort of 256 keys (36 launches) runs "
+                   f"from SDRAM commands in {int(q['cycles']):,} cycles.", ""]
         tf = ROOT / "results" / f"v{v}" / "testfloat.csv"
         if tf.exists():
             t = list(csv.DictReader(open(tf, encoding="utf-8")))  # noqa: SIM115

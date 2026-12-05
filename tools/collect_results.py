@@ -27,7 +27,7 @@ VERSION = int(sys.argv[1]) if len(sys.argv) > 1 else int((ROOT / "VERSION").read
 os.environ["MGPU_VERSION"] = str(VERSION)
 OUT = ROOT / "results" / f"v{VERSION}"
 QDIR = ROOT / "fpga" / "de10lite" / "output_files"
-CLK_MHZ = 50.0          # board clock of this version (fpga/de10lite PLL setting)
+CLK_MHZ = 75.0 if VERSION >= 6 else 50.0   # board clock (fpga/de10lite PLL setting)
 
 
 def sh(cmd: list[str]) -> str:
@@ -80,6 +80,9 @@ def collect_sim(tools: dict) -> None:
     if VERSION >= 5:
         runs += [(name, fn, name) for name, fn in M.FPK.items()]
     runs = [(n, f, lab, {}) for n, f, lab in runs]
+    if VERSION >= 6:   # the bitonic sort from the launch queue (36 launches, D-56)
+        runs.append(("queue_bitonic", lambda v: M.bitonic(v, n=256), "queue_bitonic",
+                     {"queue": True}))
     if "--phases" in sys.argv:
         # saxpy_gs at 13 refresh phases: idle cycles before the launch, over one refresh
         # interval (389 cycles at 50 MHz). The board starts at an arbitrary phase.
@@ -102,15 +105,22 @@ def collect_sim(tools: dict) -> None:
         launch = fn(VERSION)
         seed = sim.pick_seed()
         os.environ["MGPU_SEED"] = str(seed)
-        rtl_params = {k: v for k, v in params.items() if k != "launch_delay"}
-        res = coretest.run(launch, VERSION, label.replace(":", "_"), params=rtl_params, launch_delay=params.get("launch_delay", 0))
+        rtl_params = {k: v for k, v in params.items() if k not in ("launch_delay", "queue")}
+        res = coretest.run(launch, VERSION, label.replace(":", "_"), params=rtl_params,
+                           launch_delay=params.get("launch_delay", 0),
+                           queue=params.get("queue", False))
         c = res["counters"]
         cyc, iss = c["cycles"], c["issued"]
         extra = "".join(f" {k}={v}" for k, v in params.items())
         rows.append({**base_row(tools), "seed": seed,
-                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 clk=50MHz"
-                               + (" reconv=minsp" if VERSION >= 2 else "") + extra,
-                     "kernel": label, "size": json.dumps(launch.meta), "bdim": launch.bdim,
+                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 "
+                               f"clk={CLK_MHZ:g}MHz"
+                               + (" reconv=minsp" if 2 <= VERSION <= 5 else "") + extra,
+                     "kernel": label,
+                     # v6: cycles of each launch step (3D demo: vertex, setup, bin, raster).
+                     "size": json.dumps({**launch.meta, **({"step_cycles": [s["cycles"] for s in
+                                         res["steps"]]} if len(res.get("steps", [])) == 4
+                                         else {})}), "bdim": launch.bdim,
                      "gdim": launch.gdim, "cycles": cyc, "warp_instr": iss,
                      "lane_instr": c["lanes"], "mem_wait_cycles": c["mem_wait"],
                      "dram_rd_bytes": c["dram_rd_bytes"], "dram_wr_bytes": c["dram_wr_bytes"],

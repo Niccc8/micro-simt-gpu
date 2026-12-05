@@ -1,31 +1,11 @@
-TBBmalloc: skip allocation functions replacement in ucrtbase.dll: unknown prologue for function _msize
-Info: *******************************************************************
-Info: Running Quartus Prime Assembler
-    Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-    Info: Copyright (C) 2025  Altera Corporation. All rights reserved.
-    Info: Your use of Altera Corporation's design tools, logic functions 
-    Info: and other software and tools, and any partner logic 
-    Info: functions, and any output files from any of the foregoing 
-    Info: (including device programming or simulation files), and any 
-    Info: associated documentation or information are expressly subject 
-    Info: to the terms and conditions of the Altera Program License 
-    Info: Subscription Agreement, the Altera Quartus Prime License Agreement,
-    Info: the Altera IP License Agreement, or other applicable license
-    Info: agreement, including, without limitation, that your use is for
-    Info: the sole purpose of programming logic devices manufactured by
-    Info: Altera and sold by Altera or its authorized distributors.  Please
-    Info: refer to the Altera Software License Subscription Agreements 
-    Info: on the Quartus Prime software download page.
-    Info: Processing started: Sun Nov 29 21:21:24 2026
-Info: Command: quartus_asm mgpu
-Info (115031): Writing out detailed assembly data for power analysis
-Info (115030): Assembler is generating device programming files
-Info: Quartus Prime Assembler was successful. 0 errors, 0 warnings
-    Info: Peak virtual memory: 4879 megabytes
-    Info: Processing ended: Sun Nov 29 21:21:29 2026
-    Info: Elapsed time: 00:00:05
-    Info: Total CPU time (on all processors): 00:00:04
-TBBmalloc: skip allocation functions replacement in ucrtbase.dll: unknown prologue for function _msize
+﻿quartus_sta.exe : TBBmalloc: skip allocation functions replacement in ucrtbase.dll: unknown prologue for function 
+_msize
+At line:1 char:545
++ ... census.log; & "$q\quartus_sta.exe" -t ..\..\synth\critical_paths.tcl  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (TBBmalloc: skip...function _msize:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
 Info: *******************************************************************
 Info: Running Quartus Prime Timing Analyzer
     Info: Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
@@ -43,9 +23,10 @@ Info: Running Quartus Prime Timing Analyzer
     Info: Altera and sold by Altera or its authorized distributors.  Please
     Info: refer to the Altera Software License Subscription Agreements 
     Info: on the Quartus Prime software download page.
-    Info: Processing started: Sun Nov 29 21:21:29 2026
-Info: Command: quartus_sta mgpu
-Info: qsta_default_script.tcl version: #1
+    Info: Processing started: Sat Dec  5 00:01:04 2026
+Info: Command: quartus_sta -t ..\..\synth\critical_paths.tcl
+Info (293032): Detected changes in source files.
+    Info (293027): Source file: ../../rtl/core/mgpu_div.v has changed.
 Info (20030): Parallel compilation is enabled and will use 16 of the 20 processors detected
 Info (21076): High junction temperature operating condition is not set. Assuming a default value of '85'.
 Info (21076): Low junction temperature operating condition is not set. Assuming a default value of '0'.
@@ -80,230 +61,118 @@ Info (332164): Evaluating HDL-embedded SDC commands
     Info (332165): Entity sld_hub
         Info (332166): create_clock -name altera_reserved_tck [get_ports {altera_reserved_tck}] -period 10MHz   
         Info (332166): set_clock_groups -asynchronous -group {altera_reserved_tck}
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|jupdate could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|jupdate1* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|rdata[*] could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic*|td_shift[*] could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|read could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|read1* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|read_req could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|rvalid could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|t_dav could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|tck_t_dav could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|user_saw_rvalid could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|rvalid0* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|wdata[*] could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|write could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|write1* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|write_stalled could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|t_ena* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|t_pause* could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <to> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332174): Ignored filter at qsta_default_script.tcl(1297): *|alt_jtag_atlantic:*|write_valid could not be matched with a register File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-Warning (332049): Ignored set_false_path at qsta_default_script.tcl(1297): Argument <from> is an empty collection File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
-    Info (332050): read_sdc File: C:/altera_lite/25.1std/quartus/common/tcl/internal/qsta_default_script.tcl Line: 1297
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|jupdate could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|jupdate1* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|rdata[*] could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic*|td_shift[*] could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|read could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|read1* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|read_req could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|rvalid could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|t_dav could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|tck_t_dav could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|user_saw_rvalid could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|rvalid0* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|wdata[*] could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|write could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|write1* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|write_stalled could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|t_ena* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|t_pause* could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <to> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332174): Ignored filter at critical_paths.tcl(7): *|alt_jtag_atlantic:*|write_valid could not be matched with a register File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+Warning (332049): Ignored set_false_path at critical_paths.tcl(7): Argument <from> is an empty collection File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
+    Info (332050): read_sdc File: C:/Users/user/Desktop/A/gpu/synth/critical_paths.tcl Line: 7
 Info (332104): Reading SDC File: 'mgpu.sdc'
 Info (332110): Deriving PLL clocks
-    Info (332110): create_generated_clock -source {u_pll|auto_generated|pll1|inclk[0]} -duty_cycle 50.00 -name {u_pll|auto_generated|pll1|clk[0]} {u_pll|auto_generated|pll1|clk[0]}
-    Info (332110): create_generated_clock -source {u_pll|auto_generated|pll1|inclk[0]} -phase -54.00 -duty_cycle 50.00 -name {u_pll|auto_generated|pll1|clk[1]} {u_pll|auto_generated|pll1|clk[1]}
+    Info (332110): create_generated_clock -source {u_pll|auto_generated|pll1|inclk[0]} -divide_by 2 -multiply_by 3 -duty_cycle 50.00 -name {u_pll|auto_generated|pll1|clk[0]} {u_pll|auto_generated|pll1|clk[0]}
+    Info (332110): create_generated_clock -source {u_pll|auto_generated|pll1|inclk[0]} -divide_by 2 -multiply_by 3 -phase -81.00 -duty_cycle 50.00 -name {u_pll|auto_generated|pll1|clk[1]} {u_pll|auto_generated|pll1|clk[1]}
 Info (332151): Clock uncertainty is not calculated until you update the timing netlist.
-Warning (332043): Overwriting existing clock: altera_reserved_tck
 Info (332097): The following timing edges are non-unate.  The Timing Analyzer will assume pos-unate behavior for these edges in the clock network.
     Info (332098): Cell: altera_internal_jtag  from: tck  to: tckutap
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info: Found TIMING_ANALYZER_REPORT_SCRIPT_INCLUDE_DEFAULT_ANALYSIS = ON
-Info: Analyzing Slow 1200mV 85C Model
-Info: Can't run Report Timing Closure Recommendations. The current device family is not supported.
-Critical Warning (332148): Timing requirements not met
-Info (332146): Worst-case setup slack is -8.076
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    -8.076            -197.644 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    11.033               0.000 sdram_clk 
-    Info (332119):    47.034               0.000 altera_reserved_tck 
-Info (332146): Worst-case hold slack is 0.301
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     0.301               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     0.339               0.000 altera_reserved_tck 
-    Info (332119):     2.497               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 13.896
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    13.896               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    47.180               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 1.078
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     1.078               0.000 altera_reserved_tck 
-    Info (332119):     4.250               0.000 u_pll|auto_generated|pll1|clk[0] 
-Info (332146): Worst-case minimum pulse width slack is 9.674
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     9.674               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     9.820               0.000 clk50 
-    Info (332119):     9.853               0.000 u_pll|auto_generated|pll1|clk[1] 
-    Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.577               0.000 altera_reserved_tck 
-Info (332114): Report Metastability: Found 10 synchronizer chains.
-    Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
-    Info (332114): Number of Synchronizer Chains Found: 10
-    Info (332114): Shortest Synchronizer Chain: 2 Registers
-    Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 18.589 ns
-Info: Analyzing Slow 1200mV 0C Model
-Info (334003): Started post-fitting delay annotation
-Info (334004): Delay annotation completed successfully
-Info (332097): The following timing edges are non-unate.  The Timing Analyzer will assume pos-unate behavior for these edges in the clock network.
-    Info (332098): Cell: altera_internal_jtag  from: tck  to: tckutap
-Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Critical Warning (332148): Timing requirements not met
-Info (332146): Worst-case setup slack is -7.759
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    -7.759            -123.869 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    11.252               0.000 sdram_clk 
-    Info (332119):    47.275               0.000 altera_reserved_tck 
-Info (332146): Worst-case hold slack is 0.254
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     0.254               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     0.305               0.000 altera_reserved_tck 
-    Info (332119):     2.389               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 14.456
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    14.456               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    47.399               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 0.999
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     0.999               0.000 altera_reserved_tck 
-    Info (332119):     3.868               0.000 u_pll|auto_generated|pll1|clk[0] 
-Info (332146): Worst-case minimum pulse width slack is 9.690
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     9.690               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     9.830               0.000 clk50 
-    Info (332119):     9.876               0.000 u_pll|auto_generated|pll1|clk[1] 
-    Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.590               0.000 altera_reserved_tck 
-Info (332114): Report Metastability: Found 10 synchronizer chains.
-    Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
-    Info (332114): Number of Synchronizer Chains Found: 10
-    Info (332114): Shortest Synchronizer Chain: 2 Registers
-    Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 18.664 ns
-Info: Analyzing Fast 1200mV 0C Model
-Info (332097): The following timing edges are non-unate.  The Timing Analyzer will assume pos-unate behavior for these edges in the clock network.
-    Info (332098): Cell: altera_internal_jtag  from: tck  to: tckutap
-Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Critical Warning (332148): Timing requirements not met
-Info (332146): Worst-case setup slack is -5.897
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    -5.897             -93.904 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    12.130               0.000 sdram_clk 
-    Info (332119):    49.123               0.000 altera_reserved_tck 
-Info (332146): Worst-case hold slack is 0.137
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     0.137               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     0.147               0.000 altera_reserved_tck 
-    Info (332119):     2.075               0.000 sdram_clk 
-Info (332146): Worst-case recovery slack is 17.049
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):    17.049               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):    49.034               0.000 altera_reserved_tck 
-Info (332146): Worst-case removal slack is 0.467
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     0.467               0.000 altera_reserved_tck 
-    Info (332119):     2.087               0.000 u_pll|auto_generated|pll1|clk[0] 
-Info (332146): Worst-case minimum pulse width slack is 9.530
-    Info (332119):     Slack       End Point TNS Clock 
-    Info (332119): ========= =================== =====================
-    Info (332119):     9.530               0.000 clk50 
-    Info (332119):     9.713               0.000 u_pll|auto_generated|pll1|clk[0] 
-    Info (332119):     9.974               0.000 u_pll|auto_generated|pll1|clk[1] 
-    Info (332119):    12.000               0.000 sdram_clk 
-    Info (332119):    49.284               0.000 altera_reserved_tck 
-Info (332114): Report Metastability: Found 10 synchronizer chains.
-    Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
-    Info (332114): Number of Synchronizer Chains Found: 10
-    Info (332114): Shortest Synchronizer Chain: 2 Registers
-    Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 19.384 ns
-Info (332102): Design is not fully constrained for setup requirements
-Info (332102): Design is not fully constrained for hold requirements
-Info: Quartus Prime Timing Analyzer was successful. 0 errors, 65 warnings
-    Info: Peak virtual memory: 5137 megabytes
-    Info: Processing ended: Sun Nov 29 21:21:38 2026
-    Info: Elapsed time: 00:00:09
-    Info: Total CPU time (on all processors): 00:00:18
+Info (332115): Report Timing: Found 12 setup paths (0 violated).  Worst case slack is 0.162
+    Info (332115): -from_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}]
+    Info (332115): -to_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}]
+    Info (332115): -setup
+    Info (332115): -npaths 12
+    Info (332115): -detail summary
+    Info (332115): -file {critical_paths_mgpu.txt}
+Info (332115): Report Timing: Found 1 setup paths (0 violated).  Worst case slack is 0.162
+    Info (332115): -from_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}]
+    Info (332115): -to_clock [get_clocks {u_pll|auto_generated|pll1|clk[0]}]
+    Info (332115): -setup
+    Info (332115): -npaths 1
+    Info (332115): -detail path_only
+    Info (332115): -file {critical_path_detail_mgpu.txt}
+Info (23030): Evaluation of Tcl script ..\..\synth\critical_paths.tcl was successful
+Info: Quartus Prime Timing Analyzer was successful. 0 errors, 61 warnings
+    Info: Peak virtual memory: 5198 megabytes
+    Info: Processing ended: Sat Dec  5 00:01:08 2026
+    Info: Elapsed time: 00:00:04
+    Info: Total CPU time (on all processors): 00:00:04
