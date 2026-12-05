@@ -120,6 +120,13 @@ python sw/host/mgpu.py demo --frames 120 --seconds 20
 ```
 It prints the new frames per display refresh (SHOWN and FRAMES registers), the frames shown per second and the frames rendered per second (cycle counters). On the board v6 shows a new frame at every refresh, 60.1 frames/s, and renders 80.6 frames/s at 75 MHz. v5 rendered 34.7 frames/s at 50 MHz but showed 0.28 frames/s, because the host started every launch over the JTAG UART (docs/v5.md section 10.3).
 
+Without a VGA monitor, two commands show the frames on the computer over the JTAG UART:
+```
+python sw/host/mgpu.py snap --out frame.png     # the frame on the VGA port, as a PNG
+python sw/host/mgpu.py live --half              # a window that shows the running demo
+```
+`live` adds a fifth kernel (gfx_pack, stage 4) to each frame. It packs the frame to 4 bits per pixel (`--half`: every second pixel and row, 160 x 120). The board continues at 60 frames/s; the window shows the newest frame at each read. On the board the window shows 2.7 frames/s at 320 x 240 and 4.3 frames/s with `--half`, because each read over the JTAG UART takes approximately 100 ms or more (D-63).
+
 ## Licence
 
 The MGPU sources are for the owner's learning and career project. Third-party tools keep their own licences.
