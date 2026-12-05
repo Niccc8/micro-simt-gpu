@@ -132,4 +132,4 @@ python sw/host/mgpu.py live --half              # a window that shows the runnin
 
 ## Licence
 
-The MGPU sources are for the owner's learning and career project. Third-party tools keep their own licences.
+Apache License 2.0 (LICENSE). Third-party tools and the baselines (tiny-gpu, PicoRV32), which tools/baselines/run.sh clones and does not copy into this repository, keep their own licences.
