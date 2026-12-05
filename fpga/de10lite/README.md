@@ -24,8 +24,8 @@ The bitstream is `output_files\mgpu.sof`.
    ```
    C:\altera_lite\25.1std\quartus\bin64\quartus_pgm.exe -m jtag -o "p;output_files\mgpu.sof"
    ```
-3. Check the LEDs. LEDR9 blinks about once per second at 50 MHz (core clock heartbeat).
-   LEDR0..2 are busy, done and fault.
+3. Check the LEDs. LEDR9 is the core clock heartbeat (2^25 cycles: about 0.45 s at 75 MHz, v6).
+   LEDR0..3 are busy, done, fault and launch queue running (v6).
 4. KEY0 resets MGPU.
 
 ## Run kernels from the host

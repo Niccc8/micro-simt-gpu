@@ -11,7 +11,7 @@ Setup (Windows, board on USB):
 Usage:
   python sw/host/mgpu.py id
   python sw/host/mgpu.py memtest [--words N]
-  python sw/host/mgpu.py run <kernel> [--version V]
+  python sw/host/mgpu.py run <kernel | all> [--version V]
   python sw/host/mgpu.py demo [--frames N] [--seconds S] [--clk-mhz F]
 """
 from __future__ import annotations
@@ -219,9 +219,10 @@ def main() -> None:
     ap.add_argument("--frames", type=int, default=120, help="demo: frames per turn")
     ap.add_argument("--seconds", type=float, default=10.0, help="demo: run time")
     ap.add_argument("kernel", nargs="?")
-    ap.add_argument("--version", type=int, default=int(os.environ.get("MGPU_VERSION", "0")))
+    ap.add_argument("--version", type=int, default=int(os.environ.get(
+        "MGPU_VERSION", (ROOT / "VERSION").read_text().strip())))
     ap.add_argument("--words", type=int, default=4096)
-    ap.add_argument("--clk-mhz", type=float, default=50.0)
+    ap.add_argument("--clk-mhz", type=float, default=75.0, help="board clock (v6: 75 MHz)")
     ap.add_argument("--seed", type=int, default=random.randrange(1, 2**31))
     a = ap.parse_args()
     g = MGPU()
@@ -243,11 +244,11 @@ def main() -> None:
     else:
         import mgpulib as M
         table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS, **M.FPK}
-        launch = table[a.kernel](a.version)
-        res = g.run(launch, a.version)
-        name = f"{a.kernel}[minsp]" if a.kernel in M.DIVERGENT else a.kernel
-        log_board(a.version, name, res, a.clk_mhz, a.seed)
-        print(res)
+        for k in (list(table) if a.kernel == "all" else [a.kernel]):
+            res = g.run(table[k](a.version), a.version)
+            name = f"{k}[minsp]" if k in M.DIVERGENT else k
+            log_board(a.version, name, res, a.clk_mhz, a.seed)
+            print(f"{k}: status {res['status']}, {res['counters']['cycles']} cycles")
 
 
 if __name__ == "__main__":
