@@ -9,7 +9,7 @@
 #        JOBS       parallel runs (default: nproc)
 #        VFLAGS     extra Verilator options
 # Output: one line per run "unit op rm vectors errors" on stdout, also written to
-#         $MGPU_BUILD/fp/testfloat.txt. Exit code 1 if any run has errors.
+#         $MGPU_BUILD/fp/testfloat.txt, then the totals. Exit code 1 if any run has errors.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TESTFLOAT=${TESTFLOAT:-$HOME/tools/berkeley-testfloat-3/build/Linux-x86_64-GCC/testfloat_gen}
@@ -79,4 +79,4 @@ export -f run_one
 export TESTFLOAT BUILD
 xargs -P "$JOBS" -L 1 bash -c 'run_one "$@" 2>>"$BUILD/errors.txt"' _ < "$JOBFILE" \
   | sort | tee "$BUILD/testfloat.txt"
-awk '{ if ($5 != 0) bad = 1 } END { exit bad }' "$BUILD/testfloat.txt"
+awk '{ n += $4; e += $5; r++ } END { print r, "runs,", n, "vectors,", e, "errors"; exit e != 0 }' "$BUILD/testfloat.txt"

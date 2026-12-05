@@ -49,6 +49,8 @@ module mgpu_top #(
   output wire        vga_vs_o,
   output wire [3:0]  status_o
 );
+  `include "mgpu_defs.vh"
+
   // ---------------------------------------------------------------------------------------
   // Host bus and region decode
   // ---------------------------------------------------------------------------------------
@@ -76,8 +78,8 @@ module mgpu_top #(
     .bus_rdata_i (bus_rdata)
   );
 
-  wire to_ctrl  = bus_req && bus_addr[31:28] == 4'hF;
-  wire to_sdram = bus_req && bus_addr[31:28] == 4'h8;
+  wire to_ctrl  = bus_req && bus_addr[31:28] == REGION_CTRL;
+  wire to_sdram = bus_req && bus_addr[31:28] == REGION_GLOBAL;
   wire to_other = bus_req && !to_ctrl && !to_sdram;
 
   // ---------------------------------------------------------------------------------------

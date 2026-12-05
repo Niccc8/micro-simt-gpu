@@ -33,7 +33,8 @@
 //             work in progress, 4 DRAM read bytes, 5 DRAM write bytes, 6 blocks done,
 //             7..10 no-issue cycles by cause (mem, dep, wb, idle; SPEC section 8), 11 replays,
 //             12 L1 load hits, 13 L1 load misses, 14 SDRAM transactions of the core,
-//             15 bank conflicts, 16 no-issue cycles at a barrier (v3).
+//             15 bank conflicts, 16 no-issue cycles at a barrier (v3), 17 cycles with the FPU
+//             busy (v5).
 module mgpu_ctrl #(
   parameter integer Version  = 0,
   parameter integer NumWarps = 8,

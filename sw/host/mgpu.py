@@ -4,7 +4,7 @@ The protocol is the same as in simulation (docs/SPEC.md section 6). Every kernel
 row to results/v<N>/board.csv with the source label "board".
 
 Setup (Windows, board on USB):
-  pip install intel-jtag-uart pyelftools numpy
+  pip install intel-jtag-uart pyelftools numpy matplotlib     (matplotlib: live only)
   set PATH=C:\\altera_lite\\25.1std\\quartus\\bin64;%PATH%      (for jtag_atlantic.dll)
   set MGPU_BUILD=\\\\wsl.localhost\\Ubuntu-24.04\\home\\nicholas\\mgpu-build
   set MGPU_NO_BUILD=1
@@ -117,11 +117,10 @@ class MGPU:
         reply of more than about 4,096 words stalls the link, so only the last request may be
         long, and at most 2 requests go together."""
         assert len(reqs) <= 2 and all(n < 65536 for _, n in reqs)
-        assert all(n <= 4096 for _, n in reqs[:-1]), "only the last request may be long"
-        parts = reqs
+        assert all(n <= MAX_READ for _, n in reqs[:-1]), "only the last request may be long"
         self.link.send(b"".join(b"R" + p.to_bytes(4, "little") + n.to_bytes(2, "little")
-                                for p, n in parts))
-        data = self.link.recv(4 * sum(n for _, n in parts), timeout=10.0)
+                                for p, n in reqs))
+        data = self.link.recv(4 * sum(n for _, n in reqs), timeout=10.0)
         words = [int.from_bytes(data[j:j + 4], "little") for j in range(0, len(data), 4)]
         out, k = [], 0
         for _, count in reqs:
@@ -209,78 +208,86 @@ def log_board(version: int, kernel: str, res: dict, clk_mhz: float, seed: int,
         w.writerow(row)
 
 
-def load_gfx(g: "MGPU", version: int):
-    """Load the 3D demo program and its data (torus) into the board; return the first frame's
-    mgpulib Launch (addresses, launch steps)."""
+RING = 60   # live view: pack buffers; frame n uses buffer n % RING (1 s before it is reused)
+
+
+def start_queue(g: "MGPU", a, half: int | None = None):
+    """Load the 3D demo and start one turn of --frames frames on the launch queue (v6). Per
+    frame: the vertex launch (own arguments: the rotation), the setup, bin and raster launches
+    (one argument block per framebuffer), then SHOW; three framebuffers in turn; a JUMP closes
+    the turn. With `half` (0 or 1, live view) a pack launch (gfx_pack.c) after the raster also
+    writes the frame as 4-bit pixels to pack buffer n % RING. Returns the framebuffer and pack
+    buffer addresses."""
+    import math
     import mgpulib as M
-    first = M.gfx3d(version, 0.0)
+    first = M.gfx3d(a.version, 0.0)
     img = M.load_elf(first.elf)
     g.write(0, img.imem[:(img.text_bytes + 3) // 4])
     for addr, data in img.segments + first.inputs:
         g.write_bytes(addr, data)
-    return first
-
-
-def live(g: "MGPU", a) -> None:
-    """Live view of the 3D demo on the host screen (v6), for a setup without a VGA monitor.
-    The launch queue renders one turn of --frames frames at the display rate, as `demo` does,
-    and each frame also packs itself into one of RING buffers (4-bit pixels, gfx_pack.c). The
-    host link answers in about 100 ms per round trip, so the host makes one per frame: it asks
-    for the newest packed frame (from the SHOWN count of the previous round) and for a new
-    SHOWN count together. A buffer is written again only after RING frames (1 s), so the frame
-    being read stays whole. --half: 160 x 120 (faster). Close the window to stop."""
-    import math
-    import matplotlib.pyplot as plt
-    import numpy as np
-    import mgpulib as M
-    ring = 60                                         # divides --frames: frame f uses buffer f % ring
-    assert a.frames % ring == 0, f"--frames must be a multiple of {ring}"
-    print("live: loading the program and the torus (about 30 s) ...", flush=True)
-    first = load_gfx(g, a.version)
-    print(f"live: writing {a.frames} frames of launch commands (about 30 s) ...", flush=True)
     steps = first.launches()                          # (args, bdim, gdim) of stages 0-3
-    h = 1 if a.half else 0
-    pw, ph = M.GFX_W >> h, M.GFX_H >> h
     size = 2 * M.GFX_W * M.GFX_H
-    fb = [first.meta["fb"] + i * size for i in range(3)]
-    npack = pw * ph // 8
-    packs = [(fb[2] + size + 255 & ~255) + i * (4 * npack + 255 & ~255) for i in range(ring)]
-    argbase = (packs[-1] + 4 * npack + 255) & ~255
+    fb = [first.meta["fb"] + i * size for i in range(3)]   # fb[0] is the last heap item
+    top = fb[2] + size
+    packs, npack = [], 0
+    if half is not None:
+        assert a.frames % RING == 0, f"--frames must be a multiple of {RING}"
+        npack = (M.GFX_W >> half) * (M.GFX_H >> half) // 8
+        packs = [top + i * 4 * npack for i in range(RING)]
+        top = packs[-1] + 4 * npack
     slot = iter(range(10 ** 6))
 
-    def put(args: bytes) -> int:
-        argp = argbase + 256 * next(slot)
-        g.write_bytes(argp, args)
-        return argp
-
-    def with_fb(args: bytes, f: int) -> bytearray:
+    def put(args: bytes, f: int, stage: int | None = None, tail: bytes = b"") -> int:
         b = bytearray(args)
         b[4 * 8:4 * 9] = f.to_bytes(4, "little")     # gfx_args_t.fb
-        return b
+        if stage is not None:
+            b[0:4] = stage.to_bytes(4, "little")     # gfx_args_t.stage
+        argp = (top + 255 & ~255) + 256 * next(slot)
+        g.write_bytes(argp, bytes(b) + tail)
+        return argp
 
-    # Stages 1-3 depend only on the framebuffer: one argument block per framebuffer.
-    fixed = [[put(bytes(with_fb(steps[s][0], f))) for s in (1, 2, 3)] for f in fb]
+    fixed = [[put(steps[s][0], f) for s in (1, 2, 3)] for f in fb]
     cmds = []
     for n in range(a.frames):
         f = fb[n % 3]
-        vert = M.gfx3d(a.version, 2 * math.pi * n / a.frames).launches()[0]
-        pk = with_fb(steps[3][0], f)
-        pk[0:4] = (4).to_bytes(4, "little")          # stage 4: pack
-        cmds.append(("launch", first.entry, put(bytes(with_fb(vert[0], f))), vert[1], vert[2]))
+        args, bdim, gdim = M.gfx3d(a.version, 2 * math.pi * n / a.frames).launches()[0]
+        cmds.append(("launch", first.entry, put(args, f), bdim, gdim))
         cmds += [("launch", first.entry, fixed[n % 3][s - 1], steps[s][1], steps[s][2])
                  for s in (1, 2, 3)]
-        cmds.append(("launch", first.entry,
-                     put(bytes(pk) + packs[n % ring].to_bytes(4, "little") + h.to_bytes(4, "little")),
-                     pw // 8, ph))
+        if half is not None:
+            tail = packs[n % RING].to_bytes(4, "little") + half.to_bytes(4, "little")
+            cmds.append(("launch", first.entry, put(steps[3][0], f, 4, tail),
+                         (M.GFX_W >> half) // 8, M.GFX_H >> half))
         cmds.append(("show", f))
-    qbase = argbase + 256 * next(slot)
+    qbase = (top + 255 & ~255) + 256 * next(slot)
     cmds.append(("jump", qbase))
     g.write(qbase, M.queue_commands(cmds))
     g.set_reg("vga_ctrl", 1)                          # SHOW waits for the vertical sync
     g.set_reg("qaddr", qbase)
     g.set_reg("qctrl", 1)
-    print("live: running; close the window to stop", flush=True)
+    return fb, packs
 
+
+def stop_queue(g: "MGPU", cmd: str) -> None:
+    g.set_reg("qctrl", 0)
+    if g.reg("status") & 0b100:
+        raise RuntimeError(f"{cmd}: fault {g.reg('fault_cause')} at pc {g.reg('fault_pc'):#x}")
+
+
+def live(g: "MGPU", a) -> None:
+    """Live view of the 3D demo on the host screen (v6), for a setup without a VGA monitor.
+    The queue runs as in `demo`, and each frame also packs itself into a ring buffer. The host
+    link answers in about 100 ms per round trip, so the host makes one round trip per frame: it
+    asks for a new SHOWN count and for the newest packed frame (from the previous count)
+    together (D-63). --half: 160 x 120 (faster). Close the window to stop."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import mgpulib as M
+    h = 1 if a.half else 0
+    pw, ph = M.GFX_W >> h, M.GFX_H >> h
+    print("live: loading the demo and its launch commands (about 1 min) ...", flush=True)
+    _, packs = start_queue(g, a, h)
+    print("live: running; close the window to stop", flush=True)
     rgb = np.array([M.GFX_BG] + M.GFX_PALETTE[1:], np.uint32)   # 4-bit pixel -> {R, G, B}
     lut = (np.stack([(rgb >> 8) & 15, (rgb >> 4) & 15, rgb & 15], -1) * 17).astype(np.uint8)
     fig, ax = plt.subplots(figsize=(6.4, 4.8))
@@ -288,14 +295,13 @@ def live(g: "MGPU", a) -> None:
     fig.subplots_adjust(0, 0, 1, 1)
     im = ax.imshow(np.zeros((ph, pw, 3), np.uint8), interpolation="nearest")
     shifts = 4 * np.arange(8, dtype=np.uint32)
-    shown = g.read(CTRL + REG["shown"], 16)[0]
-    n, t0 = 0, time.time()
+    shown, n, t0 = 0, 0, time.time()
     while plt.fignum_exists(fig.number):
         if shown == 0:                                # no frame finished yet
-            shown = g.read(CTRL + REG["shown"], 16)[0]
+            shown = g.reg("shown")
             continue
-        # The new SHOWN count first, the frame (newest at the previous count) last.
-        got = g.read_many([(CTRL + REG["shown"], 16), (packs[(shown - 1) % ring], npack)])
+        # The short read first: a command queued behind a long reply stalls the link.
+        got = g.read_many([(CTRL + REG["shown"], 1), (packs[(shown - 1) % RING], pw * ph // 8)])
         shown, words = got[0][0], np.array(got[1], dtype=np.uint32)
         im.set_data(lut[((words[:, None] >> shifts) & 15).reshape(ph, pw)])
         n += 1
@@ -303,39 +309,15 @@ def live(g: "MGPU", a) -> None:
             f"MGPU live view (DE10-Lite): {n / (time.time() - t0):.1f} frames/s on this screen, "
             f"60 on the board")
         plt.pause(0.001)
-    g.set_reg("qctrl", 0)
-    if g.reg("status") & 0b100:
-        raise RuntimeError(f"live: fault {g.reg('fault_cause')} at pc {g.reg('fault_pc'):#x}")
+    stop_queue(g, "live")
 
 
 def demo(g: "MGPU", a) -> None:
-    """3D demo from the launch queue (v6): --frames frames of one turn of the torus
-    (mgpulib.gfx3d), 4 launches and one SHOW each, three framebuffers in turn, then a JUMP
-    back to the first frame. The host only starts the queue, waits --seconds and stops it.
-    Prints frames shown per second (SHOWN register: framebuffers on the screen) and frames
-    rendered per second (kernel cycle counter)."""
-    import math
-    import mgpulib as M
-    first = load_gfx(g, a.version)
-    size = 2 * M.GFX_W * M.GFX_H
-    fb = [first.meta["fb"] + i * size for i in range(3)]   # fb[0] is the last heap item
-    argbase = (fb[2] + size + 255) & ~255
-    qbase = argbase + 256 * 4 * a.frames
-    cmds = []
-    for n in range(a.frames):
-        launch = M.gfx3d(a.version, 2 * math.pi * n / a.frames)
-        for s, (args, bdim, gdim) in enumerate(launch.launches()):
-            args = bytearray(args)
-            args[4 * 8:4 * 9] = fb[n % 3].to_bytes(4, "little")    # gfx_args_t.fb
-            argp = argbase + 256 * (4 * n + s)
-            g.write_bytes(argp, bytes(args))
-            cmds.append(("launch", launch.entry, argp, bdim, gdim))
-        cmds.append(("show", fb[n % 3]))
-    cmds.append(("jump", qbase))
-    g.write(qbase, M.queue_commands(cmds))
-    g.set_reg("vga_ctrl", 1)
-    g.set_reg("qaddr", qbase)
-    g.set_reg("qctrl", 1)
+    """3D demo from the launch queue (v6): one turn of the torus in --frames frames
+    (start_queue). The host only starts the queue, waits --seconds and stops it. Prints frames
+    shown per second (SHOWN register: framebuffers on the screen) and frames rendered per
+    second (kernel cycle counter)."""
+    start_queue(g, a)
     time.sleep(1.0)                                   # the queue runs; skip the start
     # FRAMES (vertical syncs, 0x038) and SHOWN (0x048) in one read: the ratio is the share of
     # display refreshes that show a new frame, independent of the host link's timing.
@@ -345,23 +327,21 @@ def demo(g: "MGPU", a) -> None:
     syncs, shown = r1[0] - r0[0], r1[4] - r0[4]
     cycles = g.counters()["cycles"]
     total_shown = g.reg("shown")
-    g.set_reg("qctrl", 0)
-    if g.reg("status") & 0b100:
-        raise RuntimeError(f"demo: fault {g.reg('fault_cause')} at pc {g.reg('fault_pc'):#x}")
+    stop_queue(g, "demo")
     refresh = a.clk_mhz * 1e6 / (a.clk_mhz / 25.0 * 800 * 520)   # scan-out timing (D-60)
     per_frame = cycles / max(total_shown, 1)
+    shown_fps = refresh * shown / syncs
     print(f"demo: {shown} new frames in {syncs} display refreshes ({shown / syncs:.4f} per "
-          f"refresh, {refresh:.2f} Hz) = {refresh * shown / syncs:.2f} frames/s on the VGA port "
+          f"refresh, {refresh:.2f} Hz) = {shown_fps:.2f} frames/s on the VGA port "
           f"({wall:.1f} s wall clock); kernels {per_frame:.0f} cycles/frame = "
           f"{a.clk_mhz * 1e6 / per_frame:.1f} frames/s rendered at {a.clk_mhz} MHz")
-    shown_fps = refresh * shown / syncs
     log_board(a.version, "gfx3d_demo", {"status": 2, "counters": {"cycles": int(per_frame)}},
               a.clk_mhz, a.seed, extra={"shown_fps": round(shown_fps, 2)})
 
 
 def snap(g: "MGPU", out: str) -> None:
     """Read the framebuffer that the scan-out shows (FB register) over the host link and save it
-    as a PNG (320 x 240; about 20 s: the link moves about 2,000 words/s). Taken while the demo
+    as a PNG (320 x 240, 38,400 words). Taken while the demo
     runs, the frame can change during the read; after the demo it is the last frame."""
     import numpy as np
     import mgpulib as M
@@ -376,7 +356,7 @@ def snap(g: "MGPU", out: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["id", "memtest", "run", "demo", "snap", "live"])
-    ap.add_argument("--frames", type=int, default=120, help="demo: frames per turn")
+    ap.add_argument("--frames", type=int, default=120, help="demo, live: frames per turn")
     ap.add_argument("--seconds", type=float, default=10.0, help="demo: run time")
     ap.add_argument("--out", default="frame.png", help="snap: PNG file of the shown frame")
     ap.add_argument("--half", action="store_true", help="live: 160 x 120 (faster)")

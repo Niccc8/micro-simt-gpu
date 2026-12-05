@@ -6,22 +6,19 @@ __pycache__/
 *.pyc
 *.vcd
 *.fst
+*.v.out
 results.xml
 .pytest_cache/
-# Quartus outputs
+sw/build/
+# Quartus outputs and logs
 fpga/de10lite/db/
 fpga/de10lite/incremental_db/
-fpga/de10lite/output_files/
+fpga/de10lite/output_files*/
 fpga/de10lite/*.qws
 fpga/de10lite/*.rpt
+fpga/de10lite/*.log
+fpga/de10lite/serv_req_info.txt
+fpga/de10lite/path_census_*.txt
 # formal
 formal/*/
 !formal/*.sby
-# kernels
-sw/build/
-fpga/de10lite/output_files_*/
-fpga/de10lite/serv_req_info.txt
-fpga/de10lite/*.qws
-*.v.out
-fpga/de10lite/census.log
-fpga/de10lite/path_census_*.txt

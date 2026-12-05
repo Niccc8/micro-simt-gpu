@@ -123,10 +123,10 @@ def main() -> None:
                       f"{int(r['dram_rd_bytes']) + int(r['dram_wr_bytes']):,} | "
                       f"{r['dram_pct_peak']} | {hr} |")
         md.append("")
-        if cyc("matmul_n") and cyc("matmul_t"):
-            md += [f"Tiled matmul (64 × 64): {cyc('matmul_n'):,} cycles naive, "
-                   f"{cyc('matmul_t'):,} cycles tiled: {cyc('matmul_n') / cyc('matmul_t'):.2f}× "
-                   "faster.", ""]
+        naive, tiled = cyc("matmul_n"), cyc("matmul_t")
+        if naive and tiled:
+            md += [f"Tiled matmul (64 × 64): {naive:,} cycles naive, {tiled:,} cycles tiled: "
+                   f"{naive / tiled:.2f}× faster.", ""]
         for k, r in mem.items():
             if k.startswith("shstride_"):
                 acc = 8 * 17     # 8 warps x (1 store + 16 loads), see mgpulib.shstride
@@ -329,6 +329,7 @@ def main() -> None:
                    f"{sum(int(r['vectors']) for r in t):,} vectors, "
                    f"{sum(int(r['errors']) for r in t)} errors (`results/v{v}/testfloat.csv`).", ""]
 
+    md += baselines(sim, syn)
     md += ["## Plots", "", "![Speedup per feature](docs/plots/speedup.png)", ""]
     if conf:
         md += ["![Bank conflicts against stride](docs/plots/bank_conflicts.png)", ""]
@@ -336,8 +337,61 @@ def main() -> None:
         md += ["![Area and Fmax](docs/plots/area_fmax.png)", ""]
     if sweep:
         md += ["![IPC vs warps](docs/plots/ipc_vs_warps.png)", ""]
-    (ROOT / "RESULTS.md").write_text("\n".join(md) + "\n")
+    with open(ROOT / "RESULTS.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(md) + "\n")
     print("wrote RESULTS.md and docs/plots/")
+
+
+def baselines(sim: dict, syn: dict) -> list[str]:
+    """SPEC section 2 baselines (results/v6/baseline.csv, tools/baselines/run.sh) against v6.
+    The iso-area array is an estimate: N copies of the scalar core, each at its own Fmax with a
+    private memory that answers in one cycle and an equal share of the work; data that must
+    come from SDRAM caps it at the SDRAM peak (2 bytes per cycle of the scalar clock)."""
+    p = ROOT / "results" / "v6" / "baseline.csv"
+    if not p.exists() or "v6" not in syn:
+        return []
+    rows = list(csv.DictReader(open(p)))
+    area = {r["design"]: r for r in rows if r["source"] == "synth"}
+    run = {(r["design"], r["kernel"], r["size"]): r for r in rows if r["source"] == "sim"}
+    tg, pc, le6 = area["tiny-gpu"], area["PicoRV32"], int(syn["v6"]["le"])
+    md = ["## Baselines, v6 (sim, synth; iso-area: estimate)", "",
+          "Built and measured by `tools/baselines/run.sh` (10M50, Quartus slow 85 °C model).", "",
+          "| Design | LEs | Registers | M9K | 9-bit multipliers | Fmax (MHz) |",
+          "|---|---|---|---|---|---|",
+          f"| MGPU v6 | {le6:,} | {syn['v6']['registers']} | {syn['v6']['m9k']} | "
+          f"{syn['v6']['mult9']} | 75 (clock) |"]
+    md += [f"| {d} {a['commit']} ({a['config'].split(';')[0]}) | {int(a['le']):,} | "
+           f"{a['registers']} | {a['m9k']} | {a['mult9']} | {a['fmax_mhz']} |"
+           for d, a in (("tiny-gpu", tg), ("PicoRV32", pc))]
+    md += ["", "tiny-gpu runs only its own test kernels (8-bit addresses and data). Same sizes:", "",
+           "| Kernel | tiny-gpu cycles | at its Fmax (µs) | MGPU v6 cycles | at 75 MHz (µs) |",
+           "|---|---|---|---|---|"]
+    for k, size in (("matadd", "1x8"), ("matmul", "2x2")):
+        t, m = run[("tiny-gpu", k, size)], run[("MGPU v6", k + "_i", size)]
+        md.append(f"| {k} {size} | {int(t['cycles']):,} | {t['time_us']} | "
+                  f"{int(m['cycles']):,} | {m['time_us']} |")
+    fp, bw = float(pc["fmax_mhz"]) * 1e6, 2 * float(pc["fmax_mhz"]) * 1e6
+    nall = le6 // int(pc["le"])
+    md += ["", f"PicoRV32 against v6 on the integer kernels. Iso-area: {nall} copies fit in the "
+           f"{le6:,} LEs of MGPU (each with a 1-cycle private memory, at its Fmax; data from SDRAM "
+           "capped at 2 bytes per scalar cycle). Ratio > 1: MGPU is faster.", "",
+           "| Kernel | MGPU v6 (µs) | 1 PicoRV32 (µs) | MGPU / 1 core | "
+           f"MGPU / {nall} cores |", "|---|---|---|---|---|"]
+    sdram = {"saxpy_i": 49152, "matmul_t": 49152, "matadd_i": 3072, "matmul_i": 3072,
+             "mandelbrot_i": 3072, "alu_long": 256}   # bytes in and out once
+    simk = {"mandelbrot_i": "mandelbrot_i[minsp]"}
+    for (d, k, size), r in run.items():
+        if d != "PicoRV32":
+            continue
+        m = sim.get(("v6", simk.get(k, k)))
+        if not m:
+            continue
+        tm = int(m["cycles"]) / 75e6
+        t1 = int(r["cycles"]) / fp
+        tn = max(t1 / nall, sdram[k] / bw)
+        md.append(f"| {k} {size} | {tm * 1e6:,.1f} | {t1 * 1e6:,.1f} | {t1 / tm:.1f}× | "
+                  f"{tn / tm:.2f}× |")
+    return md + [""]
 
 
 if __name__ == "__main__":

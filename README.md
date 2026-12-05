@@ -10,6 +10,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 - Hardware description: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Version plans and results: [docs/v0.md](docs/v0.md), [docs/v1.md](docs/v1.md), [docs/v2.md](docs/v2.md), [docs/v3.md](docs/v3.md), [docs/v4.md](docs/v4.md), [docs/v5.md](docs/v5.md), [docs/v6.md](docs/v6.md)
 - Measured numbers across versions: [RESULTS.md](RESULTS.md)
+- Task list with the state of each version: [docs/TASKS.md](docs/TASKS.md)
 
 ## Status
 
@@ -21,28 +22,30 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v3 | Coalescer, L1, shared memory, barrier, interleaved stacks | tagged `v3` (docs/v3.md) |
 | v4 | Scoreboard, load instructions in flight, greedy-then-oldest (option) | tagged `v4` (docs/v4.md) |
 | v5 | FP32 (Zfinx, bit-exact against TestFloat), shared-memory atomics, VGA scan-out and a 3D demo | tagged `v5` (docs/v5.md) |
-| v6 | 75 MHz (registered control), two resident blocks (16 warps), launch queue, one shared divider, MinSP-PC only, per-lane barrier wait; 3D demo 60.1 frames/s shown, 80.6 rendered [board] | docs/v6.md |
+| v6 | 75 MHz (registered control), two resident blocks (16 warps), launch queue, one shared divider, MinSP-PC only, per-lane barrier wait; 3D demo 60.1 frames/s shown, 80.6 rendered [board] | tagged `v6` (docs/v6.md) |
 
-## Where the cycles go (v4, sim)
+## Where the cycles go (v6, sim)
 
 Each cycle either issues a warp instruction or has exactly one stall cause (docs/SPEC.md §8).
-"Retired" is the share of cycles that issue an instruction that then commits; "replayed" is the share that issue an instruction that is replayed (busy LSU or scoreboard hazard). The values are % of cycles, from `results/v4/sim.csv`.
+"Retired" is the share of cycles that issue an instruction that then commits; "replayed" is the share that issue an instruction that is replayed (busy LSU or scoreboard hazard). The values are % of cycles, from `results/v6/sim.csv` (16 warps, 75 MHz SDRAM timing).
 
 | Kernel | Retired | Replayed | mem | dep | wb | bar | idle |
 |---|---|---|---|---|---|---|---|
 | alu_long | 99.9 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 |
-| mandelbrot_i (MinSP-PC) | 55.2 | 0.7 | 0.9 | 42.0 | 0.3 | 0.0 | 0.9 |
-| bitonic (MinSP-PC) | 53.4 | 14.1 | 29.7 | 1.2 | 1.3 | 0.0 | 0.3 |
-| saxpy_i | 44.0 | 18.0 | 36.7 | 0.1 | 1.0 | 0.0 | 0.2 |
-| saxpy_gs | 16.8 | 36.8 | 45.9 | 0.1 | 0.4 | 0.0 | 0.0 |
-| matmul_n | 63.5 | 16.9 | 14.9 | 0.2 | 4.4 | 0.0 | 0.0 |
-| matmul_t | 63.3 | 16.3 | 15.5 | 0.5 | 4.4 | 0.0 | 0.0 |
-| transpose_p9 | 41.0 | 11.0 | 44.6 | 2.3 | 0.8 | 0.2 | 0.1 |
-| reduce | 63.0 | 5.4 | 14.0 | 15.2 | 0.3 | 1.6 | 0.4 |
+| mandelbrot_i | 86.6 | 0.5 | 0.5 | 11.4 | 0.7 | 0.0 | 0.2 |
+| bitonic | 65.1 | 20.3 | 12.2 | 0.1 | 2.4 | 0.0 | 0.0 |
+| saxpy_i | 63.4 | 25.4 | 7.6 | 0.0 | 3.6 | 0.0 | 0.0 |
+| saxpy_gs | 14.0 | 57.1 | 28.7 | 0.1 | 0.1 | 0.0 | 0.0 |
+| matmul_n | 78.4 | 14.9 | 0.8 | 0.0 | 5.8 | 0.0 | 0.0 |
+| matmul_t | 73.4 | 16.0 | 5.1 | 0.0 | 5.5 | 0.0 | 0.0 |
+| transpose_p9 | 83.5 | 10.7 | 2.0 | 0.0 | 3.7 | 0.0 | 0.0 |
+| reduce | 81.7 | 7.9 | 7.1 | 2.0 | 1.0 | 0.0 | 0.3 |
+| sgemm_t | 65.7 | 25.5 | 5.7 | 0.0 | 3.1 | 0.0 | 0.0 |
+| gfx3d (one frame) | 67.1 | 12.9 | 12.3 | 3.4 | 4.0 | 0.0 | 0.2 |
 
-- `mem`: a warp waits for a load or divide result, the skid buffer or the dividers. saxpy_gs uses 87 % of the SDRAM bandwidth, so its warps mostly wait for memory.
-- `dep`: every warp that could issue still has its instruction in the pipeline. A warp issues at most once per 9 cycles (7 stages and the 2-cycle selection), so the 8 warps of a block must all be ready to fill the pipeline. In mandelbrot_i the warps end at different times, and the block tail runs with fewer warps.
-- RESULTS.md has the breakdown for every kernel and version.
+- `mem`: a warp waits for a load or divide result, the skid buffer or the divider. saxpy_gs uses 73 % of the SDRAM peak, so its warps mostly wait for memory, and most of its issue slots are replays of loads that find the LSU busy.
+- `dep`: every warp that could issue still has its instruction in the pipeline. With 16 warps (two resident blocks) this is small; in mandelbrot_i the warps end at different times.
+- RESULTS.md has the breakdown for every kernel and version (v4 with 8 warps: mandelbrot_i retired 55.2 %, dep 42.0 %).
 
 ## Repository
 
@@ -54,7 +57,7 @@ Each cycle either issues a warp instruction or has exactly one stall cause (docs
 | formal/ | SymbiYosys properties |
 | fpga/de10lite/ | Quartus project and board instructions |
 | sw/ | crt0, linker script, mgpu.h, kernels, host library |
-| tools/ | Kernel build, benchmarks, random programs, result collection |
+| tools/ | Kernel build, benchmarks, random programs, result collection, timing census, PNG writer, baselines (tiny-gpu, PicoRV32) |
 | synth/ | Yosys area script, Quartus timing script |
 | results/ | One CSV row per run, with git hash, tool versions and seed |
 
@@ -85,7 +88,7 @@ make isa       # ISA simulator against NumPy
 make units     # cocotb unit tests
 make core      # whole-core trace comparison against the ISA simulator
 make random    # random programs and fault tests
-make arch      # riscv-arch-test on all 64 threads
+make arch      # riscv-arch-test (v6: on one warp; up to v5: on all 64 threads)
 make formal    # SymbiYosys proofs
 make results   # write results/vN/*.csv
 ```

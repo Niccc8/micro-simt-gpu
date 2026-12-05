@@ -13,7 +13,8 @@ This folder holds the Quartus project for the Terasic DE10-Lite (MAX 10 10M50DAF
    ```
    C:\altera_lite\25.1std\quartus\bin64\quartus_sta.exe -t ..\..\synth\critical_paths.tcl
    ```
-   The output is `critical_paths.txt` in this folder.
+   The outputs are `critical_paths_mgpu.txt` (the 12 worst paths) and
+   `critical_path_detail_mgpu.txt` (the worst path) in this folder.
 
 The bitstream is `output_files\mgpu.sof`.
 
@@ -33,11 +34,11 @@ The bitstream is `output_files\mgpu.sof`.
 1. In WSL, build the kernels for the version on the board:
    ```
    cd /mnt/c/Users/user/Desktop/A/gpu && source env.sh
-   MGPU_VERSION=0 python3 -c "import sys; sys.path.insert(0,'tools'); import mgpulib as M; [f(0) for f in M.BENCHMARKS.values()]"
+   python3 -c "import sys; sys.path.insert(0,'tools'); import mgpulib as M; [f(6) for t in (M.BENCHMARKS, M.DIVERGENT, M.MEMSYS, M.FPK) for f in t.values()]"
    ```
-2. In Windows PowerShell, install the host packages once:
+2. In Windows PowerShell, install the host packages once (matplotlib is for `live` only):
    ```
-   pip install intel-jtag-uart pyelftools numpy
+   pip install intel-jtag-uart pyelftools numpy matplotlib
    ```
 3. Set the environment (each new PowerShell window):
    ```
@@ -49,13 +50,17 @@ The bitstream is `output_files\mgpu.sof`.
    ```
    python sw\host\mgpu.py id
    python sw\host\mgpu.py memtest --words 65536
-   python sw\host\mgpu.py run alu_loop --version 0
-   python sw\host\mgpu.py run matadd_i --version 0
-   python sw\host\mgpu.py run saxpy_i --version 0
-   python sw\host\mgpu.py run matmul_i --version 0
+   python sw\host\mgpu.py run all
+   python sw\host\mgpu.py demo --frames 120 --seconds 30
+   python sw\host\mgpu.py live --half
+   python sw\host\mgpu.py snap --out frame.png
    ```
    `id` must print `id=0x4d475055`. Each `run` checks the result against NumPy and appends a row
-   to `results\v0\board.csv`.
+   to `results\v6\board.csv` (`--version` selects another version's kernels and file). `demo`
+   shows the 3D demo on the VGA port from the launch queue. `live` shows it in a window on the
+   PC, with no monitor. `snap` saves the frame on the VGA port as a PNG.
+5. If the JTAG link stops answering (for example, after a host program stopped in the middle of
+   a transfer), program the board again.
 
 ## If the memory test fails
 

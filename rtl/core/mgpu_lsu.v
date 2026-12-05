@@ -2,10 +2,10 @@
 // mgpu_lsu - Load-store unit: coalescer, L1 data cache and banked shared memory (v4, v5).
 //
 // Purpose:     The front end runs one warp load, store or fence at a time (docs/v3.md section
-//              2): shared lanes first, one pass per two cycles over 8 banks (a load pass serves
-//              every lane that reads its bank leader's word); then SDRAM lanes in line groups
-//              (G0 reads the L1 RAMs, G1 compares the tag and gives the data, sends a read or
-//              sends a merged write).
+//              2): shared lanes first, one pass per cycle over 8 banks, data one cycle later
+//              (a load pass serves every lane that reads its bank leader's word); then SDRAM
+//              lanes in line groups (G0 reads the L1 RAMs, G1 compares the tag and gives the
+//              data, sends a read or sends a merged write).
 //              v4: a load holds a slot (docs/v4.md section 3). When the front end has sent all
 //              groups of a load, it takes the next instruction while the slot waits for its
 //              fills. A slot completes when all its reads are answered.

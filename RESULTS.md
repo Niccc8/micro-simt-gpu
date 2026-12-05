@@ -360,7 +360,7 @@ The last run of each kernel; v6 adds the frames shown per second of the demo.
 | v6 | bitonic[minsp] | 395,124 | 394,077 | 5268.3 | 2 |  |
 | v6 | fpmix | 72,434 | 73,182 | 965.8 | 2 |  |
 | v6 | gfx3d | 996,536 | 993,638 | 13287.1 | 2 |  |
-| v6 | gfx3d_demo | 930,174 | — | 12402.3 | 2 | 60.1 |
+| v6 | gfx3d_demo | 928,591 | — | 12381.2 | 2 | 60.1 |
 | v6 | histo | 22,040 | 22,204 | 293.9 | 2 |  |
 | v6 | histo_skew50 | 28,814 | 29,452 | 384.2 | 2 |  |
 | v6 | mandelbrot_i[minsp] | 176,400 | 176,389 | 2352.0 | 2 |  |
@@ -435,6 +435,34 @@ TestFloat, v5 (2026-12-03T19:08:04): 70 runs, 394,055,012 vectors, 0 errors (`re
 Launch queue, v6 (sim): the bitonic sort of 256 keys (36 launches) runs from SDRAM commands in 75,467 cycles.
 
 TestFloat, v6 (2026-12-05T12:23:20): 11 runs, 51,481,444 vectors, 0 errors (`results/v6/testfloat.csv`).
+
+## Baselines, v6 (sim, synth; iso-area: estimate)
+
+Built and measured by `tools/baselines/run.sh` (10M50, Quartus slow 85 °C model).
+
+| Design | LEs | Registers | M9K | 9-bit multipliers | Fmax (MHz) |
+|---|---|---|---|---|---|
+| MGPU v6 | 46,482 | 15408 | 140 | 92 | 75 (clock) |
+| tiny-gpu 02b6c2c (2 cores x 4 threads, 8-bit data) | 5,893 | 2251 | 0 | 8 | 58.69 |
+| PicoRV32 ef203c2 (ENABLE_FAST_MUL ENABLE_DIV BARREL_SHIFTER, no counters) | 2,261 | 817 | 2 | 8 | 101.12 |
+
+tiny-gpu runs only its own test kernels (8-bit addresses and data). Same sizes:
+
+| Kernel | tiny-gpu cycles | at its Fmax (µs) | MGPU v6 cycles | at 75 MHz (µs) |
+|---|---|---|---|---|
+| matadd 1x8 | 178 | 3.03 | 333 | 4.44 |
+| matmul 2x2 | 491 | 8.37 | 538 | 7.17 |
+
+PicoRV32 against v6 on the integer kernels. Iso-area: 20 copies fit in the 46,482 LEs of MGPU (each with a 1-cycle private memory, at its Fmax; data from SDRAM capped at 2 bytes per scalar cycle). Ratio > 1: MGPU is faster.
+
+| Kernel | MGPU v6 (µs) | 1 PicoRV32 (µs) | MGPU / 1 core | MGPU / 20 cores |
+|---|---|---|---|---|
+| saxpy_i 4096 | 388.6 | 1,418.3 | 3.7× | 0.63× |
+| matmul_i 16x16 | 109.1 | 1,763.1 | 16.2× | 0.81× |
+| matadd_i 256 | 33.4 | 81.4 | 2.4× | 0.46× |
+| alu_long 64x1024 | 1,207.7 | 22,706.1 | 18.8× | 0.94× |
+| mandelbrot_i 64x48 | 2,351.9 | 32,241.0 | 13.7× | 0.69× |
+| matmul_t 64x64 | 2,935.0 | 109,826.4 | 37.4× | 1.87× |
 
 ## Plots
 

@@ -11,7 +11,7 @@ Sections that did not change (motivation, curriculum, career packaging) stay in 
 ## 1. Summary
 
 MGPU **[Δ D-01]** is a small SIMT GPU on the Terasic DE10-Lite (MAX 10 10M50DAF484C7G).
-It has a pipelined core with 8 warps of 8 threads, hardware branch divergence, a coalescing L1 cache, banked shared memory and an FP32 unit.
+It has a pipelined core with 8 warps of 8 threads (v6: 16 warps, two resident blocks), hardware branch divergence, a coalescing L1 cache, banked shared memory and an FP32 unit.
 It runs C kernels compiled by stock RISC-V GCC and renders 3D graphics to the VGA port.
 It is built as a ladder of seven versions (v0–v6). Each version has a measured before/after number.
 
@@ -59,7 +59,7 @@ MGPU must beat: (1) tiny-gpu ported to the DE10-Lite, in cycles at a stated LE c
 | 0xCC3 | `gdim` | blocks per grid |
 | 0xCC4 | `argp` | kernel argument pointer |
 | 0xCC5 | `lane` | lane number (0–7) |
-| 0xCC6 | `warp` | warp number in the core (0–7) |
+| 0xCC6 | `warp` | warp number in the core (0–7; v6: 0–15) |
 | 0xCC7 | `core` | core number |
 | 0xCC8 | `sp0` | initial stack pointer of this thread **[Δ D-18a]** |
 
@@ -79,14 +79,14 @@ The core latches the first cause, PC and thread slot. The host reads them from t
 | Region | Base | Size | Access |
 |---|---|---|---|
 | IMEM | 0x0000_0000 | 8 KB | fetch only (host writes) |
-| SHARED | 0x1000_0000 | 16 KB | per core, v3 onwards |
+| SHARED | 0x1000_0000 | 16 KB | per block, v3 onwards (v6: 2 × 16 KB per core) **[Δ D-61]** |
 | LOCAL | 0x2000_0000 | 256 B per resident thread | per-thread stacks; interleaved from v3 **[Δ D-23]** |
 | GLOBAL | 0x8000_0000 | 64 MB | SDRAM |
 
 ### 4.5 Programming model **[Δ D-18, G4]**
 - crt0 sets `sp = sp0`, `a0 = argp`, clears s0–s11, calls the kernel, then runs `exit` **[Δ D-18 revised]**.
 - GLOBAL bytes 0x83F0_0000–0x83FF_FFFF back the LOCAL window. Kernels use GLOBAL below 0x83F0_0000.
-- `slot = core × 64 + warp × 8 + lane`.
+- `slot = core × 64 + warp × 8 + lane` (v6: one core, warp 0–15, so slot 0–127).
 - mgpu.h gives `tid()`, `bid()`, `bdim()`, `gdim()`, `barrier()`, `__shared__` and `MGPU_KERNEL`.
 
 ### 4.6 FP (v5) **[Δ D-17, G6]**
@@ -119,7 +119,7 @@ Intra-warp spin locks are not supported by either scheme **[Δ R3]**.
 ### 5.3 Memory system
 - **Coalescer.** Groups the active lanes' addresses by 16-byte line. Issues one request per distinct line.
 - **Shared memory.** 8 banks, bank = addr[4:2]. Same word: broadcast. Different words in one bank: serialized and counted. Same-address AMOs: serialized **[Δ D-21, G10]**.
-- **L1.** Direct-mapped in v3. 2–4 outstanding misses in v4. 2-way in v6 if it pays. Write-through, no-write-allocate, update on hit. Invalidated at launch and by `fence` **[Δ D-20, G5]**.
+- **L1.** Direct-mapped in v3. 2–4 outstanding misses in v4. 2-way in v6 if it pays; it does not pay, so v6 keeps the direct-mapped L1 (docs/v6.md section 8). Write-through, no-write-allocate, update on hit. Invalidated at launch and by `fence` **[Δ D-20, G5]**.
 - **LOCAL window.** Interleaved per-thread stacks from v3 **[Δ D-23, R1]**.
 - **SDRAM controller.** BL = 8, open-row policy, overlapped requests, -7-grade timing rounded up to cycles **[Δ D-05, G16]**. Refresh first; the host, the core and the VGA scan-out share the controller round-robin **[Δ D-52]**. From v3 the next request is accepted in the last beat of a burst, so row hits stream at one line per 8 cycles; bank = address bits [12:11] XOR the folded row bits **[Δ D-38, D-40]**.
 - **Load-store unit (v3).** One warp instruction at a time (blocking). Shared lanes first, then one 16-byte line group per 2 cycles. Stores are posted. A one-entry skid buffer holds the next memory instruction **[Δ D-37]**. Results write back in the first free W slot **[Δ D-39]**.
@@ -180,6 +180,7 @@ Unchanged estimates (SPEC_ORIGINAL.md). Each version replaces estimates with Qua
 | v6 Scale and close timing | Second core or trimmed dual core, 2-way L1 if it pays, 75 MHz | Area, Fmax, performance per LE vs baselines | ≥ 4× the iso-area scalar core on data-parallel kernels |
 
 Integer SGEMM is used in v3–v4; FP SGEMM from v5 **[Δ E7]**.
+Results against these targets: docs/vN.md, exit-gate sections. v6 replaced its row with the targets of docs/v6.md section 1 (owner direction, 2026-12-03); the iso-area target of this row is measured in docs/v6.md section 9.6 (missed).
 
 ## 11. Verification **[Δ D-24, D-29]**
 
@@ -213,13 +214,14 @@ Every number carries a source label: `sim`, `synth`, `board` or `estimate`.
 
 ## 13. Exit gates
 
-- [ ] **v0:** ISA simulator runs integer SAXPY and matmul; v0 RTL trace matches it; RV32I arch tests pass; first LE count (`synth`).
-- [ ] **v1:** RV32IM arch tests pass on every thread; IPC ≥ 0.9 on an ALU-bound kernel; Quartus Fmax ≥ 50 MHz; board run at ≥ 50 MHz (owner).
-- [ ] **v2:** Mandelbrot and bitonic sort correct; SIMT efficiency and LEs for MinSP-PC and IPDOM.
-- [ ] **v3:** SAXPY ≥ 70 % of SDRAM peak; tiled SGEMM ≥ 3× naive; bank-conflict plot.
-- [ ] **v4:** IPC-vs-warps curve; stall breakdown in README.
-- [ ] **v5:** FMA bit-exact; SGEMM % of FP peak; 3D demo on VGA (owner).
-- [ ] **v6:** PPA table; per-feature speedup chart.
+Each version records every gate with its result and the cause of a miss (docs/vN.md).
+- [x] **v0:** ISA simulator runs integer SAXPY and matmul; v0 RTL trace matches it; RV32I arch tests pass; first LE count (`synth`). Met.
+- [x] **v1:** RV32IM arch tests pass on every thread; IPC ≥ 0.9 on an ALU-bound kernel; Quartus Fmax ≥ 50 MHz; board run at ≥ 50 MHz (owner). Met (IPC 0.980; the 5× ladder target missed at 3.95×, cause in docs/v1.md).
+- [x] **v2:** Mandelbrot and bitonic sort correct; SIMT efficiency and LEs for MinSP-PC and IPDOM. Met.
+- [x] **v3:** SAXPY ≥ 70 % of SDRAM peak; tiled SGEMM ≥ 3× naive; bank-conflict plot. Met (73.1 %, 3.22×).
+- [x] **v4:** IPC-vs-warps curve; stall breakdown in README. Met (the 1.5× ladder target missed for 5 of 6 kernels, cause in docs/v4.md).
+- [x] **v5:** FMA bit-exact; SGEMM % of FP peak; 3D demo on VGA (owner). FMA bit-exact; SGEMM 54.5 % (60 % missed, cause in docs/v5.md); the scan-out runs on the board (frame counter; `mgpu.py snap` reads the shown frame), not yet seen on a monitor.
+- [x] **v6:** PPA table; per-feature speedup chart. Met (docs/v6.md section 9.4, docs/plots/speedup.png); the v6 targets and gates: docs/v6.md section 9.5.
 
 ## 14. Toolchain **[Δ D-04, D-31]**
 

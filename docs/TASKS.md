@@ -21,7 +21,7 @@ Mark a task `[x]` only when its check passes.
 ## v2 Divergence (tag v2)
 - [x] MinSP-PC and IPDOM; all checks; board run (docs/v2.md)
 
-## v3 Memory system
+## v3 Memory system (tag v3)
 - [x] docs/v3.md plan
 - [x] LSU: coalescer, L1, shared memory; `bar`; `fence`; interleaved stacks
 - [x] SDRAM controller: back-to-back bursts, bank hash; owner queue in mem_arb
@@ -37,7 +37,7 @@ Mark a task `[x]` only when its check passes.
 - [x] Board run
 - [x] Exit gate, commit, tag v3
 
-## v4 Latency hiding
+## v4 Latency hiding (tag v4)
 - [x] docs/v4.md plan
 - [x] Commit in W, scoreboard, LSU slots, fill buffer, scheduler option
 - [x] Unit, core, random, arch tests; LSU formal
@@ -46,7 +46,7 @@ Mark a task `[x]` only when its check passes.
 - [x] Board run
 - [x] Exit gate recorded (1 of 6 memory-bound kernels at 1.5x), commit, tag v4
 
-## v5 FP32, atomics, graphics
+## v5 FP32, atomics, graphics (tag v5)
 - [x] docs/v5.md plan; SoftFloat and TestFloat 3e built (RISC-V specialization)
 - [x] FMA unit, divide/sqrt unit, simple FP ops: TestFloat, 394 million vectors, 0 errors
 - [x] FPU with queues, third register port, FP CSRs, shared FP divider (area)
@@ -57,6 +57,16 @@ Mark a task `[x]` only when its check passes.
 - [x] Quartus (both schemes), Yosys, critical path; metrics; board run and demo
 - [x] Exit gate recorded (SGEMM 54.5 % of FP peak: fail, cause recorded), commit, tag v5
 
-## v6
-- [x] docs/v6.md draft inputs (timing, memory clock, refresh postponement, two blocks per core)
-The full v6 plan is written in docs/v6.md when v5 is tagged.
+## v6 Fast, lean and wide (tag v6)
+- [x] docs/v6.md plan: research, timing census on v5, targets
+- [x] Simplify: MinSP-PC only, round-robin only, one shared divider (D-54, D-55)
+- [x] Launch queue: LAUNCH, SHOW, JUMP, END; unit and board tests (D-56)
+- [x] 75 MHz: registered control, counters, arbiter, starts, scheduler (D-57); scan-out 60.1 Hz (D-60)
+- [x] Two resident blocks, 16 warps, lane state in block RAM (D-61)
+- [x] ISA simulator with two resident blocks; simulation at the 75 MHz SDRAM timing (D-62)
+- [x] 3D demo and SGEMM tuned for two blocks
+- [x] Unit, core, random, arch tests; TestFloat (shared divider); formal (core depth 30, LSU depth 40)
+- [x] Quartus, Yosys, timing census; metrics, RESULTS.md, plots
+- [x] Board: memory test, 29 kernels, 3D demo 60.10 frames/s shown
+- [x] Exit gate recorded (missed: no kernel slower than v5 in cycles, LEs ≤ 90 %; causes recorded), commit, tag v6
+- [x] Host tools after the tag: `snap` (PNG of the shown frame) and `live` (live view on the PC, D-63)

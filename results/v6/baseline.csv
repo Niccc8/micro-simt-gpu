@@ -1,0 +1,13 @@
+date,git,design,commit,kernel,size,cycles,clk_mhz,time_us,le,registers,m9k,mult9,fmax_mhz,config,source
+2026-12-05T21:13:32,692eac3-dirty,tiny-gpu,02b6c2c,,,,,,5893,2251,0,8,58.69,"2 cores x 4 threads, 8-bit data; ports virtual",synth
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,,,,,,2261,817,2,8,101.12,"ENABLE_FAST_MUL ENABLE_DIV BARREL_SHIFTER, no counters; ports virtual",synth
+2026-12-05T21:13:32,692eac3-dirty,tiny-gpu,02b6c2c,matadd,1x8,178,58.69,3.03,,,,,,its test kernels; memory answers 1 cycle later,sim
+2026-12-05T21:13:32,692eac3-dirty,tiny-gpu,02b6c2c,matmul,2x2,491,58.69,8.37,,,,,,its test kernels; memory answers 1 cycle later,sim
+2026-12-05T21:13:32,692eac3-dirty,MGPU v6,,matadd_i,1x8,333,75,4.44,,,,,,tiny-gpu sizes; SDRAM model at 75 MHz timing,sim
+2026-12-05T21:13:32,692eac3-dirty,MGPU v6,,matmul_i,2x2,538,75,7.17,,,,,,tiny-gpu sizes; SDRAM model at 75 MHz timing,sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,saxpy_i,4096,143417,101.12,1418.3,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,matmul_i,16x16,178286,101.12,1763.1,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,matadd_i,256,8234,101.12,81.4,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,alu_long,64x1024,2296039,101.12,22706.1,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,mandelbrot_i,64x48,3260207,101.12,32241.0,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim
+2026-12-05T21:13:32,692eac3-dirty,PicoRV32,ef203c2,matmul_t,64x64,11105642,101.12,109826.4,,,,,,"one core, single-thread loop, memory answers in the same cycle",sim

@@ -355,7 +355,7 @@ Sources are listed at the end with the date they were read.
 - **Reason:** with two blocks the SDRAM sees more row switches, and 50 MHz timing in simulation underestimated memory-bound kernels by up to 20 %; the scan-out's reads (about 6 % of the SDRAM bandwidth) also slowed kernels on the board.
 
 ### D-63 Live view: the GPU packs the frame; one batched read per frame (v6)
-- **Choice:** `mgpu.py live` adds a gfx_pack launch (stage 4) after the raster of each frame. It writes the frame as 4-bit palette levels, 8 pixels per word, to a ring of 60 buffers. The host sends 2 read commands together: the SHOWN register (16 words) first and the newest packed frame last.
+- **Choice:** `mgpu.py live` adds a gfx_pack launch (stage 4) after the raster of each frame. It writes the frame as 4-bit palette levels, 8 pixels per word, to a ring of 60 buffers. The host sends 2 read commands together: the SHOWN register (1 word) first and the newest packed frame last.
 - **Reason:** the JTAG UART takes about 100 ms per round trip and reads about 145 KB/s. The packed frame is 1/4 of the 16-bit frame (1/16 with `--half`). Measured on the board: writes of more than 256 words get no ack, more than 2 commands in flight stall the link, and a command that waits behind a reply of more than about 4,096 words stalls the link. At connect the host reads the ID register until the reply is in step, because a stopped host can leave reply bytes in the FIFO.
 
 ---

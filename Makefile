@@ -12,7 +12,7 @@
 #   make arch        run the ACT ELFs on RTL and ISA simulator
 #   make formal      SymbiYosys proofs
 #   make yosys       Yosys area estimate
-#   make test        lint + isa + units + core + random + arch + formal
+#   make test        lint + fp + isa + units + core + random + arch + formal
 #   make results     collect metrics into results/v$(MGPU_VERSION)/
 # Quartus (Windows): see fpga/de10lite/README.md.
 
@@ -69,4 +69,4 @@ results:
 	python3 tools/collect_results.py $(MGPU_VERSION)
 
 clean:
-	rm -rf formal/*/ tb/__pycache__ tools/__pycache__ isa-sim/__pycache__
+	rm -rf formal/*/ */__pycache__ sw/host/__pycache__ */.pytest_cache
