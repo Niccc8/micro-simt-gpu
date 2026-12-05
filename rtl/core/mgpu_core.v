@@ -112,8 +112,9 @@ module mgpu_core #(
   reg [NumWarps*NL-1:0]       live_q;
   // Per-warp rows whose width is not a power of two are arrays indexed by warp, so a read
   // is a plain mux (a flat vector indexed by warp * 88 made Quartus build a multiplier).
-  reg [NL*ImemAw-1:0]         tpc_m [0:NumWarps-1];   // PC per thread
-  reg [NumWarps*NL*4-1:0]     tdep_q;      // call depth per thread
+  // PC and call depth per thread: in block RAM (v6), see "Commit".
+  reg [NumWarps-1:0]          fresh_q;     // the warp has not committed since its block start
+  reg [ImemAw-1:0]            entry_q;     // entry of the running launch
   reg [ImemAw-1:0]            wpc_m [0:NumWarps-1];   // next issue PC per warp
   reg [NumWarps*NL-1:0]       wact_q;      // next issue mask per warp
   reg [NumWarps-1:0]          sel_pend_q;  // the warp's next issue PC is being selected
@@ -142,15 +143,19 @@ module mgpu_core #(
   reg  ev_replay_q;      // a replay happened in the previous cycle (counter event)
 
   // ---------------------------------------------------------------------------------------
-  // S: schedule. Round-robin over ready warps; the pick is registered (D-09).
+  // S: schedule. Round-robin over ready warps; the pick is registered (D-09). v6 timing: the
+  // ready bits are registered too, and the warp picked in that cycle is removed from them.
+  // Every other event that ends a warp's readiness (retire with a wait, barrier, selection,
+  // fault) clears its in-flight bit in the same cycle, so a registered ready bit is never
+  // wrongly set. The selection sets the bit of its warp directly (sel_ready), so the next
+  // issue of a warp is not delayed; other events (barrier release, end of a wait) are seen
+  // one cycle later.
   // ---------------------------------------------------------------------------------------
-  wire [NumWarps-1:0] ready, sb_wait, fpc_nz;
+  wire [NumWarps-1:0] ready_c, sb_wait, sb_wait_nx, fpc_nz;
+  reg  [NumWarps-1:0] ready;
   genvar gw;
   generate
   for (gw = 0; gw < NumWarps; gw = gw + 1) begin : g_warp
-    assign ready[gw]     = (|wact_q[gw*NL +: NL]) && !infl_q[gw] && !wait_q[gw] && !waitd_q[gw] &&
-                           !waitf_q[gw] &&
-                           !sel_pend_q[gw] && !bar_q[gw] && !sb_wait[gw] && !halt_q[gw / HW];
     // A scoreboard-replayed warp waits until the registers of its instruction are written.
     // Bit 0 (x0 is never pending) stands for "FP instructions in flight" (FP CSR access).
     assign fpc_nz[gw]    = fpc_q[gw*FcW +: FcW] != {FcW{1'b0}};
@@ -735,8 +740,19 @@ module mgpu_core #(
   localparam integer KeyW = 4 + ImemAw;
 
   // Cycle 1, commit (W retire): write the lane PCs, depths and live bits.
-  wire [NL*ImemAw-1:0] old_pc   = tpc_m[w_w];
-  wire [NL*4-1:0]      old_dep  = tdep_q[w_w*NL*4 +: NL*4];
+  // Lane PCs and call depths of all warps in block RAM (v6): the commit reads the row of the
+  // M warp (data in W) and writes the row of the W warp. A block start marks its warps fresh
+  // (every lane at the entry, depth 0) instead of writing their rows. The same warp cannot
+  // commit in two cycles in a row, so the row read in M is current.
+  wire [NL*(ImemAw+4)-1:0] lrow;
+  wire [NL*ImemAw-1:0]     new_pc_w;
+  wire [NL*4-1:0]          new_dep_w;
+  ram_sdp #(.Width(NL*(ImemAw+4)), .Depth(NumWarps)) u_lane (
+    .clk_i (clk_i), .we_i (w_retire), .waddr_i (w_w), .wdata_i ({new_dep_w, new_pc_w}),
+    .raddr_i (m_w), .rdata_o (lrow)
+  );
+  wire [NL*ImemAw-1:0] old_pc   = fresh_q[w_w] ? {NL{entry_q}} : lrow[NL*ImemAw-1:0];
+  wire [NL*4-1:0]      old_dep  = fresh_q[w_w] ? {NL*4{1'b0}} : lrow[NL*ImemAw +: NL*4];
   wire [NL-1:0]        old_live = live_q[w_w*NL +: NL];
   reg  [NL*ImemAw-1:0] new_pc;
   reg  [NL*4-1:0]      new_dep;
@@ -754,6 +770,8 @@ module mgpu_core #(
       new_live[cl] = old_live[cl] && !(w_exit && w_act[cl]);
     end
   end
+  assign new_pc_w  = new_pc;
+  assign new_dep_w = new_dep;
   // Barrier (v6, D-59): a lane that retires `bar` waits (it leaves the selection) until all
   // live lanes of its warp have; then the warp is at the barrier and its lanes are free again.
   wire [NL-1:0] park_new = (park_q[w_w*NL +: NL] | (w_bar ? w_act : {NL{1'b0}})) & new_live;
@@ -780,6 +798,10 @@ module mgpu_core #(
   wire            any_elig;
   /* verilator lint_on UNUSEDSIGNAL */
   wire [NL-1:0]   issue_mask;
+  // The selected warp is ready in the next cycle unless it waits (registers set at its commit).
+  wire sel_ready = sel_v_q && issue_mask != {NL{1'b0}} && !wait_q[sel_w_q] &&
+                   !waitd_q[sel_w_q] && !waitf_q[sel_w_q] && !bar_q[sel_w_q] &&
+                   !sb_wait[sel_w_q] && !halt_q[sel_w_q[WarpW-1]];
   mgpu_minkey #(.N(NL), .KeyW(KeyW)) u_minkey (
     .keys_i (keys),
     .elig_i (cur_live),
@@ -821,6 +843,30 @@ module mgpu_core #(
           hdone[hh] = 1'b0;
     end
   assign idle_o = run_q == 2'b00 && core_empty;
+
+  // Ready bits of the next cycle (S, above). The warp of this cycle's writeback stops waiting
+  // for registers when no register it waits for stays pending (one copy for that warp).
+  wire [31:0] wb_sbrow = sb_q[wb_w_q*32 +: 32] & ~(wb_we_q ? (32'd1 << wb_rd_q) : 32'd0);
+  wire        wb_fpcnz = fpc_q[wb_w_q*FcW +: FcW] != {{(FcW-1){1'b0}}, wb_fp_q};
+  wire        wb_sbok  = ((wb_sbrow | {31'd0, wb_fpcnz}) & hzm_q[wb_w_q*32 +: 32]) == 32'd0;
+  genvar gr2;
+  generate
+  for (gr2 = 0; gr2 < NumWarps; gr2 = gr2 + 1) begin : g_ready
+    // Readiness in the next cycle: the waits that end in this cycle (skid buffer, divider or
+    // FPU queue free, barrier release, register written back) already count.
+    assign ready_c[gr2] = (|wact_q[gr2*NL +: NL]) && !infl_q[gr2] && !sel_pend_q[gr2] &&
+                          !(wait_q[gr2] && !sk_free) && !(waitd_q[gr2] && div_busy_q) &&
+                          !(waitf_q[gr2] && !fpu_rdy) && !(bar_q[gr2] && !bar_rel[gr2]) &&
+                          !sb_wait_nx[gr2] && !halt_q[gr2 / HW];
+    assign sb_wait_nx[gr2] = sb_wait[gr2] && !(llu_commit && wb_w_q == gr2[WarpW-1:0] && wb_sbok);
+  end
+  endgenerate
+  // Ready bits of the next cycle (S, above).
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) ready <= {NumWarps{1'b0}};
+    else         ready <= (ready_c & ~({{(NumWarps-1){1'b0}}, issue} << pick)) |
+                         ({{(NumWarps-1){1'b0}}, sel_ready} << sel_w_q);
+
   assign halt_o = halt_q != 2'b00;
 
   integer w, l;
@@ -855,13 +901,12 @@ module mgpu_core #(
               live_q[w*NL + l] <= ((w % HW) * NL + l) < bdim_i;
               wact_q[w*NL + l] <= ((w % HW) * NL + l) < bdim_i;
               park_q[w*NL + l] <= 1'b0;
-              tpc_m[w][l*ImemAw +: ImemAw] <= entry_i;
-              tdep_q[(w*NL + l)*4 +: 4] <= 4'd0;
             end
-            bar_q[w] <= 1'b0;
-            sbw_q[w] <= 1'b0;
+            bar_q[w]   <= 1'b0;
+            sbw_q[w]   <= 1'b0;
+            fresh_q[w] <= 1'b1;
           end
-        argp_q <= argp_i; bdim_q <= bdim_i; gdim_q <= gdim_i;
+        argp_q <= argp_i; bdim_q <= bdim_i; gdim_q <= gdim_i; entry_q <= entry_i;
         bid_m[bid_i[0]] <= bid_i;
         run_q[bid_i[0]] <= 1'b1;
         if (run_q == 2'b00) begin   // the first block of a launch
@@ -949,8 +994,7 @@ module mgpu_core #(
       // Commit (cycle 1): lane state of the committing warp.
       sel_v_q <= w_retire;
       if (w_retire) begin
-        tpc_m[w_w]               <= new_pc;
-        tdep_q[w_w*NL*4 +: NL*4] <= new_dep;
+        fresh_q[w_w]             <= 1'b0;
         live_q[w_w*NL +: NL]     <= new_live;
         sel_pend_q[w_w]          <= 1'b1;
         sel_w_q                  <= w_w;

@@ -20,7 +20,8 @@ module mgpu_minkey #(
   output wire              any_o,
   output wire [N-1:0]      mask_o
 );
-  // lt[i*N + j] = key j < key i.
+  // lt[i*N + j] = key j < key i. One less-than and one equal compare per lane pair (v6
+  // area): for j > i, key j < key i is not (key i < key j) and not equal.
   wire [N*N-1:0] lt;
   genvar i, j;
   generate
@@ -28,8 +29,11 @@ module mgpu_minkey #(
     for (j = 0; j < N; j = j + 1) begin : g_col
       if (i == j) begin : g_self
         assign lt[i*N + j] = 1'b0;
-      end else begin : g_cmp
+      end else if (j < i) begin : g_cmp
         assign lt[i*N + j] = keys_i[j*KeyW +: KeyW] < keys_i[i*KeyW +: KeyW];
+      end else begin : g_rev
+        assign lt[i*N + j] = !lt[j*N + i] &&
+                             keys_i[j*KeyW +: KeyW] != keys_i[i*KeyW +: KeyW];
       end
     end
     // Lane i issues when it is eligible and no eligible lane has a smaller key.
