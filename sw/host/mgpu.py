@@ -13,6 +13,7 @@ Usage:
   python sw/host/mgpu.py memtest [--words N]
   python sw/host/mgpu.py run <kernel | all> [--version V]
   python sw/host/mgpu.py demo [--frames N] [--seconds S] [--clk-mhz F]
+  python sw/host/mgpu.py snap [--out frame.png]   (the frame on the VGA port, as a PNG)
 """
 from __future__ import annotations
 
@@ -221,11 +222,26 @@ def demo(g: "MGPU", a) -> None:
               a.clk_mhz, a.seed, extra={"shown_fps": round(shown_fps, 2)})
 
 
+def snap(g: "MGPU", out: str) -> None:
+    """Read the framebuffer that the scan-out shows (FB register) over the host link and save it
+    as a PNG (320 x 240; about 20 s: the link moves about 2,000 words/s). Taken while the demo
+    runs, the frame can change during the read; after the demo it is the last frame."""
+    import numpy as np
+    import mgpulib as M
+    from gfx_png import write_png
+    t = time.time()
+    words = g.read(g.reg("fb"), M.GFX_W * M.GFX_H // 2)
+    fb = np.array(words, dtype=np.uint32).view(np.uint16).reshape(M.GFX_H, M.GFX_W)
+    write_png(out, fb)
+    print(f"snap: {out} ({time.time() - t:.0f} s)")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("cmd", choices=["id", "memtest", "run", "demo"])
+    ap.add_argument("cmd", choices=["id", "memtest", "run", "demo", "snap"])
     ap.add_argument("--frames", type=int, default=120, help="demo: frames per turn")
     ap.add_argument("--seconds", type=float, default=10.0, help="demo: run time")
+    ap.add_argument("--out", default="frame.png", help="snap: PNG file of the shown frame")
     ap.add_argument("kernel", nargs="?")
     ap.add_argument("--version", type=int, default=int(os.environ.get(
         "MGPU_VERSION", (ROOT / "VERSION").read_text().strip())))
@@ -249,6 +265,8 @@ def main() -> None:
         sys.exit(1 if bad else 0)
     elif a.cmd == "demo":
         demo(g, a)
+    elif a.cmd == "snap":
+        snap(g, a.out)
     else:
         import mgpulib as M
         table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS, **M.FPK}
