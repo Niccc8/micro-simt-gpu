@@ -28,14 +28,14 @@ MGPU must beat: (1) tiny-gpu ported to the DE10-Lite, in cycles at a stated LE c
 
 | Parameter | Value |
 |---|---|
-| Cores (SMs) | 1, then 2 in v6 if it pays |
-| Warps × threads per warp | 8 × 8 = 64 resident threads per core |
+| Cores (SMs) | 1; v6: two cores do not fit (one core 42 k LEs), two resident blocks instead **[Δ D-61]** |
+| Warps × threads per warp | 8 × 8 = 64 threads per block; v6: 16 warps, two resident blocks (128 threads) **[Δ D-61]** |
 | Registers | 32 × 32-bit per thread (integer and FP share them) |
 | Instruction memory | 8 KB on-chip, loaded by the host |
-| Shared memory | 16 KB per core, 8 banks of 4 bytes |
+| Shared memory | 16 KB per block, 8 banks of 4 bytes; v6: 2 × 16 KB per core **[Δ D-61]** |
 | L1 data cache | 8 KB, 16-byte lines, write-through, no-write-allocate **[Δ D-20]** |
 | Global memory | 64 MB SDRAM, 16-bit, on the core clock **[Δ D-05]** |
-| Target clock | 75 MHz (estimate); v1 gate 50 MHz |
+| Target clock | 75 MHz; v1–v5 50 MHz; v6: 75 MHz met **[Δ D-57]** |
 | SDRAM peak | 2 B × f_core = 100 MB/s at 50 MHz, 150 MB/s at 75 MHz **[Δ G11]** |
 | Peak FP32 | 4 FMA × 2 FLOP × f_core = 0.6 GFLOPS at 75 MHz (FP issues over 2 cycles) |
 | Peak integer | 8 lane-ops per cycle |
@@ -104,6 +104,8 @@ An invalid `frm` with dynamic rounding is an illegal instruction of the lowest s
 6. **Writeback.** One write port per lane **[Δ D-11, E1]**. Fixed-latency results reserve their slot at issue. Variable-latency results queue and take free slots.
 
 **Hazards [Δ D-10, E3].** v1–v3: one instruction in flight per warp. v4: per-warp register scoreboard; every instruction commits in W, and a load or divide writes its register later **[Δ D-42, D-43]**. The LSU holds up to 4 load instructions waiting for data **[Δ D-44]**.
+
+**v6 timing [Δ D-57].** R decodes once and X uses registered control bits; the ready bits of the scheduler are registered (from next-cycle values); long instructions start from registered fault terms; every memory instruction passes the skid buffer; the fault priority is in M; the FPU has an input register; the multiplier adds its partial products in M; the SDRAM arbiter registers requests and responses. The core runs at 75 MHz.
 IPC can reach 1 only when enough warps are ready to cover the issue-to-writeback depth.
 
 ### 5.2 Divergence **[Δ D-08, R2]**
@@ -139,12 +141,12 @@ Protocol (all values little-endian):
 
 Host addresses: 0x0000_0000 IMEM, 0x8000_0000 SDRAM, 0xF000_0000 control and status registers (§8).
 The host writes `entry`, `argp`, `bdim`, `gdim`, then writes 1 to `launch`. It polls `status` until done or error.
-The dispatcher gives one block of up to 64 threads to each core and the next block when one finishes.
+The dispatcher gives one block of up to 64 threads to each core and the next block when one finishes. v6: two blocks are resident in the core, block b in half b % 2 of the warps; a fault reports the lowest faulting block **[Δ D-61]**.
 v6 launch queue: the controller can also run a list of 16-byte commands from SDRAM (LAUNCH, SHOW, JUMP, END) without the host; registers QADDR 0x040, QCTRL 0x044, SHOWN 0x048 **[Δ D-56]**.
 
 ## 7. Graphics
 As in the original spec, with these additions:
-- Pixel clock 25.0 MHz: a pixel enable every 2 cycles of the 50 MHz core clock, so the scan-out needs no second clock domain (59.5 Hz; monitors accept it) **[Δ D-52]**.
+- Pixel clock 25.0 MHz: a pixel enable every 2 cycles of the 50 MHz core clock, so the scan-out needs no second clock domain (59.5 Hz; monitors accept it) **[Δ D-52]**. v6: every 3 cycles of 75 MHz, 520 lines per frame: 60.1 Hz **[Δ D-60]**.
 - Binning counts triangles per 16 × 16 tile with shared-memory atomics, then builds the tile lists with a prefix scan **[Δ G14]**. One warp writes the lists, so their order (which decides depth ties) does not depend on timing **[Δ D-53]**.
 - The rasterizer uses integer edge functions on vertices snapped to 1/16 pixel, and fixed-point depth and intensity **[Δ D-53]**.
 

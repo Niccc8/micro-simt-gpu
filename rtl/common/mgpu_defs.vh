@@ -70,7 +70,7 @@ localparam [4:0] CAUSE_STORE_MISALIGNED = 5'd6;
 localparam [4:0] CAUSE_STORE_ACCESS     = 5'd7;
 localparam [4:0] CAUSE_ECALL            = 5'd8;
 localparam [4:0] CAUSE_DIVERGENCE       = 5'd24;   // v0, v1 only
-localparam [4:0] CAUSE_STACK_OVERFLOW   = 5'd25;   // IPDOM stack full (v2, Reconv = 1)
+localparam [4:0] CAUSE_STACK_OVERFLOW   = 5'd25;   // IPDOM stack full (v2-v5; unused from v6)
 
 // Address map (virtual, as seen by threads).
 localparam [3:0]  REGION_IMEM   = 4'h0;

@@ -617,7 +617,8 @@ module mgpu_lsu #(
       for (f = 0; f < NS; f = f + 1) rds = rds + {2'd0, s_rd[f*4 +: 4]};
       for (f = 0; f < QD; f = f + 1) rdq = rdq + {5'd0, fq_v[f] && !fq_we[f]};
       assert (rds == rdq);
-      assert ({3'd0, fq_v[0]} + {3'd0, fq_v[1]} + {3'd0, fq_v[2]} + {3'd0, fq_v[3]} == {1'b0, fq_cnt});
+      assert ({3'd0, fq_v[0]} + {3'd0, fq_v[1]} + {3'd0, fq_v[2]} + {3'd0, fq_v[3]} ==
+              {1'b0, fq_cnt});
     end
   end
 `endif

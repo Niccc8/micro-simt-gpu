@@ -252,6 +252,7 @@ def main() -> None:
     else:
         import mgpulib as M
         table = {**M.BENCHMARKS, **M.DIVERGENT, **M.MEMSYS, **M.FPK}
+        g.set_reg("vga_ctrl", 0)   # kernels are measured without the scan-out's SDRAM reads
         for k in (list(table) if a.kernel == "all" else [a.kernel]):
             res = g.run(table[k](a.version), a.version)
             name = f"{k}[minsp]" if k in M.DIVERGENT else k

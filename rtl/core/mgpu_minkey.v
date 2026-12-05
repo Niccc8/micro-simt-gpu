@@ -1,5 +1,5 @@
 `default_nettype none
-// mgpu_minkey - Minimum key over the lanes of a warp (MinSP-PC and IPDOM selection).
+// mgpu_minkey - Minimum key over the lanes of a warp (MinSP-PC selection).
 //
 // Purpose:     Finds the eligible lanes that hold the smallest key (the lanes that issue
 //              next), and that key.

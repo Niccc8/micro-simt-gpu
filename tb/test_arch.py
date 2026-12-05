@@ -1,9 +1,10 @@
 """riscv-arch-test (ACT 4) self-checking tests on every resident thread.
 
-Each ELF runs on 64 threads (8 blocks of 8) on the RTL (2 MB IMEM test build) and on the ISA
-simulator. Both traces must match, and every thread must write 1 (pass) to its result word.
-One block of 64 threads would let the warps race on the test's shared data (the ISA simulator
-and the RTL interleave warps differently); blocks of one warp run one at a time.
+Each ELF runs on one warp (one block of 8 threads, all 8 lanes) on the RTL (2 MB IMEM test
+build) and on the ISA simulator. Both traces must match, and every thread must write 1 (pass)
+to its result word. The tests' data is shared by all threads, so only the lanes of one warp,
+which run in lockstep, may run it at once. (v5 ran 8 blocks of one warp one after another,
+all on warp 0; v6 keeps two blocks resident, which would race, D-61.)
 Build the ELFs first: make arch-elfs (see the Makefile).
 """
 import os
@@ -19,7 +20,7 @@ import sim
 V = sim.VERSION
 ELF_DIR = M.BUILD / "act" / "work" / f"mgpu-v{V}" / "elfs"
 ELFS = sorted(ELF_DIR.rglob("*.elf")) if ELF_DIR.exists() else []
-RESULT, THREADS, IMEM_AW = 0x83E0_0000, 64, 19
+RESULT, THREADS, IMEM_AW = 0x83E0_0000, 8, 19
 
 
 def check(outs):

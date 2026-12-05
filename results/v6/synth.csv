@@ -2,3 +2,6 @@ date,git,version,verilator,cocotb,gcc,yosys,quartus,tool,top,device,config,le,re
 2026-12-05T12:28:01,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,quartus,de10lite_top/mgpu,10M50DAF484C7G,warps=8 lanes=8 imem=8KB reconv=minsp,43039,14714,534883,112,92,75.92,,,synth
 2026-12-05T12:28:43,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_top,generic LUT4,warps=8 lanes=8,,,,,,,56173,16349,synth
 2026-12-05T12:29:16,674f97d-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_core,generic LUT4,warps=8 lanes=8,,,,,,,48530,13958,synth
+2026-12-05T15:06:34,89b35fa-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,quartus,de10lite_top/mgpu,10M50DAF484C7G,warps=16 lanes=8 imem=8KB reconv=minsp,46482,15408,864547,140,92,75.99,,,synth
+2026-12-05T15:07:24,89b35fa-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_top,generic LUT4,warps=16 lanes=8,,,,,,,61611,17040,synth
+2026-12-05T15:08:05,89b35fa-dirty,v6,5.055 devel,2.1.0,15.2.0,0.71+140,,yosys,mgpu_core,generic LUT4,warps=16 lanes=8,,,,,,,52901,14582,synth

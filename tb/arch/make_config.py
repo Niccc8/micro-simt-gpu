@@ -5,8 +5,8 @@ CSR-less RV32 core) and changes what differs for MGPU:
   - extensions: I (v0), I + M (v1 onwards);
   - memory: code in IMEM at 0 (a 2 MB IMEM test build), data in GLOBAL at 0x8000_0000;
   - halt: each thread writes 1 (pass) or 2 (fail) to RESULT + 4 * gid, then runs exit.
-    The runner launches 8 blocks of 8 threads (gid = bid * 8 + tid): blocks run one at a time
-    and the lanes of a warp run in lockstep, so the threads never race on the test's data.
+    The runner launches one block of 8 threads (gid = bid * 8 + tid; v5: 8 blocks one after
+    another): the lanes of a warp run in lockstep, so the threads never race on the test's data.
 Usage: python3 make_config.py <riscv-arch-test dir> <output dir> <version>
 """
 import json

@@ -113,7 +113,7 @@ def collect_sim(tools: dict) -> None:
         cyc, iss = c["cycles"], c["issued"]
         extra = "".join(f" {k}={v}" for k, v in params.items())
         rows.append({**base_row(tools), "seed": seed,
-                     "config": f"v{VERSION} warps=8 lanes=8 imem=8KB sdram=CL2 "
+                     "config": f"v{VERSION} warps={16 if VERSION >= 6 else 8} lanes=8 imem=8KB sdram=CL2 "
                                f"clk={CLK_MHZ:g}MHz"
                                + (" reconv=minsp" if 2 <= VERSION <= 5 else "") + extra,
                      "kernel": label,
@@ -166,7 +166,8 @@ def quartus_row(tools: dict, rev: str = "mgpu", qdir: Path = QDIR,
     qver = re.search(r"Quartus Prime Version\s*:\s*(.*)", s)
     return {**base_row(tools), "quartus": qver.group(1).strip() if qver else "n/a",
             "tool": "quartus", "top": f"de10lite_top/{rev}", "device": "10M50DAF484C7G",
-            "config": "warps=8 lanes=8 imem=8KB" + (f" reconv={reconv}" if reconv else ""),
+            "config": f"warps={16 if VERSION >= 6 else 8} lanes=8 imem=8KB" +
+                      (f" reconv={reconv}" if reconv else ""),
             "le": num(r"Total logic elements\s*:\s*([\d,]+)", s),
             "registers": num(r"Total registers\s*:\s*([\d,]+)", s),
             "memory_bits": num(r"Total memory bits\s*:\s*([\d,]+)", s),
@@ -185,7 +186,7 @@ def collect_synth(tools: dict) -> None:
         y = json.loads(sh(["python3", str(ROOT / "synth/yosys_area.py"), top]).splitlines()[-1])
         r = {k: "" for k in (q or {})} if q else {}
         r.update({**base_row(tools), "quartus": "", "tool": "yosys", "top": top,
-                  "device": "generic LUT4", "config": "warps=8 lanes=8",
+                  "device": "generic LUT4", "config": f"warps={16 if VERSION >= 6 else 8} lanes=8",
                   "le": "", "registers": "", "memory_bits": "", "m9k": "", "mult9": "",
                   "fmax_mhz": "", "lut_yosys": y["lut"], "dff_yosys": y["dff"],
                   "source": "synth"})

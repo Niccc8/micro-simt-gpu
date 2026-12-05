@@ -15,11 +15,11 @@
 // Latency:     Pixel and syncs: registered at the end of their pixel (one pixel later).
 //              Row s (shown first on display line 2s) is read in the 2 lines before it.
 // Assumptions: ClkPerPix >= 2 (the line buffer is read in the first cycle of a pixel).
-//              clk_i = 50 MHz: one pixel every ClkPerPix = 2 cycles gives 25.0 MHz (v6: 75 MHz,
-//              3 cycles): 640 x 480 at 60.1 Hz with 520 lines, inside the tolerance of VGA
-//              monitors. The arbiter
-//              grants this client within a few requests (round-robin), so 40 line reads fit
-//              in the 2 display lines (3,200 cycles) of one source line.
+//              clk_i = 75 MHz (v6): one pixel every ClkPerPix = 3 cycles gives 25.0 MHz
+//              (v5: 50 MHz, 2 cycles): 640 x 480 at 60.1 Hz with 520 lines (D-60), inside
+//              the tolerance of VGA monitors. The arbiter grants this client within a few
+//              requests (round-robin), so 40 line reads fit in the 2 display lines (4,800
+//              cycles at 75 MHz) of one source line.
 module vga_scan #(
   parameter integer ClkPerPix = 2
 ) (

@@ -173,10 +173,15 @@ def main() -> None:
     md.append("")
 
     if board:
-        md += ["## Board runs (board)", "", "| Version | Kernel | Cycles | Time (µs) | Status |",
-               "|---|---|---|---|---|"]
+        md += ["## Board runs (board)", "",
+               "The last run of each kernel; v6 adds the frames shown per second of the demo.", "",
+               "| Version | Kernel | Cycles | Cycles [sim] | Time (µs) | Status | Shown frames/s |",
+               "|---|---|---|---|---|---|---|"]
         for (v, k), r in sorted(board.items()):
-            md.append(f"| {v} | {k} | {r['cycles']} | {r['time_us']} | {r['status']} |")
+            sr = sim.get((v, k))
+            sim_cyc = f"{int(sr['cycles']):,}" if sr else "—"
+            md.append(f"| {v} | {k} | {int(r['cycles']):,} | {sim_cyc} | {r['time_us']} | "
+                      f"{r['status']} | {r.get('shown_fps') or ''} |")
         md.append("")
     else:
         md += ["## Board runs", "", "No board runs are recorded yet.", ""]

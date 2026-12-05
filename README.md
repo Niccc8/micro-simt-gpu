@@ -21,7 +21,7 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v3 | Coalescer, L1, shared memory, barrier, interleaved stacks | tagged `v3` (docs/v3.md) |
 | v4 | Scoreboard, load instructions in flight, greedy-then-oldest (option) | tagged `v4` (docs/v4.md) |
 | v5 | FP32 (Zfinx, bit-exact against TestFloat), shared-memory atomics, VGA scan-out and a 3D demo | tagged `v5` (docs/v5.md) |
-| v6 | 75 MHz (registered control), launch queue, one shared divider, MinSP-PC only, per-lane barrier wait; 3D demo 62.3 frames/s rendered | docs/v6.md |
+| v6 | 75 MHz (registered control), two resident blocks (16 warps), launch queue, one shared divider, MinSP-PC only, per-lane barrier wait; 3D demo 60.1 frames/s shown, 80.6 rendered [board] | docs/v6.md |
 
 ## Where the cycles go (v4, sim)
 
@@ -118,7 +118,7 @@ The GPU renders a rotating torus (1,008 triangles) and shows it on the VGA port.
 ```
 python sw/host/mgpu.py demo --frames 120 --seconds 20
 ```
-It prints the frames shown per second (SHOWN register) and the frames rendered per second (cycle counters). v6 renders a frame in 1,203,083 cycles [sim], 62.3 frames/s at 75 MHz; the display shows at most 59.5 frames/s. v5 rendered 34.7 frames/s at 50 MHz but showed 0.28 frames/s, because the host started every launch over the JTAG UART (docs/v5.md section 10.3).
+It prints the new frames per display refresh (SHOWN and FRAMES registers), the frames shown per second and the frames rendered per second (cycle counters). On the board v6 shows a new frame at every refresh, 60.1 frames/s, and renders 80.6 frames/s at 75 MHz. v5 rendered 34.7 frames/s at 50 MHz but showed 0.28 frames/s, because the host started every launch over the JTAG UART (docs/v5.md section 10.3).
 
 ## Licence
 

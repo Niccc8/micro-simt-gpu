@@ -339,6 +339,21 @@ Sources are listed at the end with the date they were read.
 - **Bug (v3–v5):** a `bar` issued by the lowest-PC lanes alone put the warp at the barrier; lanes still in code at a higher PC then passed later barriers out of step (found with the parallel tile binning of the 3D demo: wrong lists in the ISA simulator and the RTL alike). SPEC section 5.4 says a barrier waits for every live thread.
 - **Choice:** a lane that retires `bar` waits (it leaves the issue selection, `park_q`); when all live lanes of the warp wait, the warp is at the barrier and its lanes are free again; the block releases as before. ISA simulator and RTL implement the same rule; tb/test_core.py test_bar_divergent covers it.
 
+### D-60 Scan-out at 60.1 Hz (v6)
+- **Problem:** 640 × 480 VGA timing (800 × 525) at the 25.0 MHz pixel clock is 59.52 Hz, so the display can show at most 59.5 frames/s.
+- **Choice:** the vertical back porch is 28 lines (VGA: 33): 800 × 520 at 25.0 MHz = 60.10 Hz. The pixel clock stays an integer divider of the core clock (75 MHz / 3). Monitors accept the shorter blanking.
+
+### D-61 Two resident blocks: 16 warps in two halves (v6)
+- **Choice:** the core has 16 warps; block b runs in half b % 2 with its own run bit, block number, barrier, completion, stack slots and 16 KB of shared memory. The controller keeps two blocks in flight. The half follows from the block number, so the ISA simulator still runs blocks in order and the per-thread traces compare.
+- **Faults:** a fault halts its half; the other half runs on; the core reports the fault of the lower block number when nothing else runs, which is the fault the ISA simulator reports. No new block starts after a fault.
+- **Area and timing:** the lane PCs and depths moved to block RAM (a block start marks warps fresh); the scheduler uses registered ready bits computed from next-cycle values, so no cycle is lost.
+- **Measured [sim, 75 MHz timing]:** 3D frame −20 % against one resident block; mandelbrot −36 %, bitonic −19 % against v5; SGEMM 60 % of FP peak. Cost: 46,482 LEs (93 %) [synth].
+- **Earlier estimate:** an experiment with one 128-thread raster block showed only −6.8 % on the frame; the real design overlaps all stages and block tails.
+
+### D-62 Simulation at the board clock; kernels measured without scan-out (v6)
+- **Choice:** sim_top runs the SDRAM controller and model with 75 MHz timing (ClkKhz 75000: row activate and precharge 2 cycles, refresh every 585 cycles) and the scan-out at 3 clocks per pixel. `mgpu.py run` switches the scan-out off.
+- **Reason:** with two blocks the SDRAM sees more row switches, and 50 MHz timing in simulation underestimated memory-bound kernels by up to 20 %; the scan-out's reads (about 6 % of the SDRAM bandwidth) also slowed kernels on the board.
+
 ---
 
 ## Sources (read 2026-11-29)

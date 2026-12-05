@@ -9,6 +9,7 @@ module sim_top #(
   parameter integer NumWarps   = 16,
   parameter integer NumLanes   = 8,
   parameter integer InitCycles = 100,
+  parameter integer ClkKhz     = 75000,   // v6: the board clock (SDRAM timing, scan-out)
   parameter integer ImemAw     = 11,
   parameter integer LsuSlots   = 4,
   parameter integer FpuDepth   = 64,
@@ -38,7 +39,7 @@ module sim_top #(
   wire [12:0] a;
   wire [15:0] dq_to_mem, dq_from_mem;
 
-  mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles),
+  mgpu_top #(.NumWarps(NumWarps), .NumLanes(NumLanes), .InitCycles(InitCycles), .ClkKhz(ClkKhz),
              .ImemAw(ImemAw), .LsuSlots(LsuSlots),
              .FpuDepth(FpuDepth), .FpuOut(FpuOut)) u_dut (
     .clk_i      (clk_i),
@@ -68,7 +69,7 @@ module sim_top #(
     .status_o   (status_o)
   );
 
-  sdram_model u_sdram (
+  sdram_model #(.ClkKhz(ClkKhz)) u_sdram (
     .clk_i     (clk_i),
     .rst_ni    (rst_ni),
     .cke_i     (cke),

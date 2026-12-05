@@ -4,7 +4,8 @@
 #   make fpref       build the ISA simulator's FP reference library (SoftFloat 3e, v5)
 #   make fp          FP units against TestFloat 3e, all operations and rounding modes (v5)
 #   make isa         ISA simulator against NumPy on every kernel
-#   make units       cocotb unit tests (ALU, register file, SDRAM, host interface)
+#   make units       cocotb unit tests (ALU, register file, SDRAM, host link, multiply,
+#                    divide, LSU, scan-out and launch-queue SHOW)
 #   make core        whole-core trace tests on every kernel
 #   make random      random programs and fault tests (MGPU_RANDOM_N, MGPU_SEED)
 #   make arch-elfs   build riscv-arch-test (ACT 4) ELFs (needs Ruby, Sail, ACT framework)

@@ -1,35 +1,37 @@
 `default_nettype none
-// mgpu_core - v5 pipelined, multithreaded SIMT core with divergence, a memory system,
-//              latency hiding and Zfinx single precision (docs/v4.md, docs/v5.md).
+// mgpu_core - Pipelined, multithreaded SIMT core with divergence, a memory system, latency
+//              hiding, Zfinx single precision and two resident blocks (docs/v4.md - v6.md).
 //
-// Purpose:     Runs one block of up to NumWarps x NumLanes threads. The warps share a 7-stage
-//              pipeline: S schedule, F fetch, D decode, R register read, X execute, M multiply,
-//              W writeback. A warp has at most one instruction in the pipeline (D-10), so there
-//              are no data or control hazards and no forwarding.
-//              Loads, stores and fences go to the load-store unit (mgpu_lsu) at X, divides to
-//              the divider slot (one unit, lane after lane; v6). v4: every instruction commits in W; a load or divide then
-//              writes its register later, through the writeback buffer, in a free W slot. A
-//              per-warp scoreboard replays an instruction that uses a register with a pending
-//              result. `bar` stops a warp until all warps with live threads reach a barrier.
-//              v5 (HasF): FP instructions as long instructions in the FPU (mgpu_fpu) or in the
-//              divider slot (fdiv, fsqrt: mgpu_divsq); the simple ones in X (mgpu_fpsimple).
-//              fflags and frm are per thread; a CSR instruction on them waits until the warp
-//              has no FP instruction in flight.
-// Ports:       start_i starts block bid_i in half bid_i[0] of the warps (v6: two resident
-//              blocks, D-61; the controller starts a block only in a free half). done_o[h]
-//              pulses when the block of half h ends. A fault halts both halves; fault_o pulses
-//              when the core is empty, with fault_bid_o. idle_o: no block runs and the
-//              pipeline, LSU, FPU, divider and writeback buffer are empty.
+// Purpose:     Runs two blocks of up to NumWarps / 2 x NumLanes threads at once (v6, D-61):
+//              block b in half b % 2 of the warps. The warps share a 7-stage pipeline:
+//              S schedule, F fetch, D decode, R register read and decode, X execute,
+//              M multiply and fault priority, W writeback. A warp has at most one instruction
+//              in the pipeline (D-10), so there are no data or control hazards and no
+//              forwarding. Loads, stores and fences go through the skid buffer to the
+//              load-store unit (mgpu_lsu); divides to the divider slot (one unit, lane after
+//              lane, D-55). Every instruction commits in W; a load or divide writes its
+//              register later through the writeback buffer, in a free W slot. A per-warp
+//              scoreboard replays an instruction that uses a register with a pending result.
+//              `bar` stops a lane until all live lanes of its warp reach one (D-59), and the
+//              warp until all warps of its half with live threads wait.
+//              FP (HasF, v5): long FP instructions in the FPU (mgpu_fpu) or the divider slot;
+//              the simple ones in X (mgpu_fpsimple). fflags and frm are per thread; a CSR
+//              instruction on them waits until the warp has no FP instruction in flight.
+// Ports:       start_i starts block bid_i in half bid_i[0] (the controller starts a block
+//              only in a free half). done_o[h] pulses when the block of half h ends. A fault
+//              halts its half; when no half runs without a fault and the core is empty,
+//              fault_o pulses with the fault of the lower block number (fault_bid_o).
+//              halt_o: a half faulted. idle_o: no block runs and the core is empty.
 //              imem_*: fetch port, 1-cycle read latency.
 //              mem_*: 16-byte line requests, valid/grant, then one rvalid per request, in
 //              order (up to 4 requests in flight).
 //              ev_*: one-cycle events for the performance counters.
-// Latency:     Issue to writeback: 7 cycles. A warp can issue again on the cycle after its W.
-//              Loads/stores: see mgpu_lsu. Divide: about 35 cycles per active lane.
-//              Divergence (v2): each thread has its own PC and call depth. After each
-//              commit, a min-key tree selects the warp's next issue PC and mask: MinSP-PC,
-//              key {15 - depth, pc} over the live lanes (D-08). (v6: the IPDOM scheme of
-//              v2-v5 is removed, docs/v6.md section 4.1.)
+// Latency:     Issue to writeback: 7 cycles; the warp's next issue PC is selected in the
+//              2 cycles after W. Loads/stores: see mgpu_lsu. Divide: about 35 cycles per
+//              active lane.
+//              Divergence (v2): each thread has its own PC and call depth (block RAM, v6).
+//              After each commit, a min-key tree selects the warp's next issue PC and mask:
+//              MinSP-PC, key {15 - depth, pc} over the live lanes (D-08; IPDOM removed, D-54).
 // Assumptions: NumWarps and NumLanes are powers of two, NumWarps >= 2.
 //              IMEM holds 2^ImemAw words (11 = 8 KB on the board).
 module mgpu_core #(
@@ -159,8 +161,8 @@ module mgpu_core #(
     // A scoreboard-replayed warp waits until the registers of its instruction are written.
     // Bit 0 (x0 is never pending) stands for "FP instructions in flight" (FP CSR access).
     assign fpc_nz[gw]    = fpc_q[gw*FcW +: FcW] != {FcW{1'b0}};
-    assign sb_wait[gw]   = sbw_q[gw] &&
-                           ((sb_q[gw*32 +: 32] | {31'd0, fpc_nz[gw]}) & hzm_q[gw*32 +: 32]) != 32'd0;
+    assign sb_wait[gw]   = sbw_q[gw] && ((sb_q[gw*32 +: 32] | {31'd0, fpc_nz[gw]}) &
+                                         hzm_q[gw*32 +: 32]) != 32'd0;
   end
   endgenerate
 
@@ -180,7 +182,8 @@ module mgpu_core #(
     end
   end
 
-  wire bubble = run_q != 2'b00 && llu_need_slot && wb_old_q && !llu_bub_sent_q;   // a W slot for the LLU
+  // A W slot for the LLU (writeback buffer).
+  wire bubble = run_q != 2'b00 && llu_need_slot && wb_old_q && !llu_bub_sent_q;
   wire issue  = run_q != 2'b00 && !bubble && pick_found;
 
   // Stage registers. Each stage: valid (v), bubble marker (bub), warp (w), pc, active lanes.
@@ -455,8 +458,9 @@ module mgpu_core #(
   // Call depth from the return-address-stack hints: x1 and x5 are link registers.
   wire       rd_link  = x_instr[11:7] == 5'd1 || x_instr[11:7] == 5'd5;
   wire       rs1_link = x_instr[19:15] == 5'd1 || x_instr[19:15] == 5'd5;
+  wire       rd_rs1   = x_instr[11:7] == x_instr[19:15];
   wire [1:0] dd = d_jal  ? (rd_link ? 2'b01 : 2'b00) :
-                  d_jalr ? ((rd_link && rs1_link) ? ((x_instr[11:7] == x_instr[19:15]) ? 2'b01 : 2'b00) :
+                  d_jalr ? ((rd_link && rs1_link) ? (rd_rs1 ? 2'b01 : 2'b00) :
                             rd_link ? 2'b01 : rs1_link ? 2'b11 : 2'b00) : 2'b00;
 
   // Faults (v6): X registers the per-lane flags; M finds the cause and the reporting lane
@@ -544,8 +548,10 @@ module mgpu_core #(
     if (m_ill || m_brm)  m_cause = CAUSE_ILLEGAL;
     else if (m_ecall)    m_cause = CAUSE_ECALL;
     else if (m_ebreak)   m_cause = CAUSE_BREAKPOINT;
-    else if (m_anymf)    m_cause = m_load ? (m_lmis[m_fmf] ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_ACCESS)
-                                          : (m_lmis[m_fmf] ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_ACCESS);
+    else if (m_anymf)    m_cause = m_load ? (m_lmis[m_fmf] ? CAUSE_LOAD_MISALIGNED
+                                                           : CAUSE_LOAD_ACCESS)
+                                          : (m_lmis[m_fmf] ? CAUSE_STORE_MISALIGNED
+                                                           : CAUSE_STORE_ACCESS);
     else if (m_anyff)    m_cause = m_lfmis[m_fff] ? CAUSE_FETCH_MISALIGNED : CAUSE_FETCH_ACCESS;
     else                 m_fault = 1'b0;
   end
@@ -879,7 +885,8 @@ module mgpu_core #(
       live_q <= {NumWarps*NL{1'b0}}; infl_q <= {NumWarps{1'b0}}; wait_q <= {NumWarps{1'b0}};
       waitd_q <= {NumWarps{1'b0}}; waitf_q <= {NumWarps{1'b0}}; fpc_q <= {NumWarps*FcW{1'b0}};
       llu_bub_sent_q <= 1'b0; wb_old_q <= 1'b0; ev_replay_q <= 1'b0; wb_v_q <= 1'b0;
-      sk_v_q <= 1'b0; m_sb <= 1'b0; bar_q <= {NumWarps{1'b0}}; div_busy_q <= 1'b0; div_rdy_q <= 1'b0;
+      sk_v_q <= 1'b0; m_sb <= 1'b0; bar_q <= {NumWarps{1'b0}};
+      div_busy_q <= 1'b0; div_rdy_q <= 1'b0;
       sb_q <= {NumWarps*32{1'b0}}; sbw_q <= {NumWarps{1'b0}};
       dv_n_q <= {(LaneW+1){1'b0}}; dv_run_q <= 1'b0;
       x_haz <= 1'b0;
@@ -1009,8 +1016,8 @@ module mgpu_core #(
         wact_q[sel_w_q*NL +: NL]     <= issue_mask;
         sel_pend_q[sel_w_q]          <= 1'b0;
       end
-      // A warp replayed for a busy LSU or divider waits until the skid buffer or the dividers
-      // are free. A warp replayed by the scoreboard waits until the registers that its
+      // A warp replayed for a busy LSU or divider waits until the skid buffer or the divider
+      // is free. A warp replayed by the scoreboard waits until the registers that its
       // instruction uses are written (sb_wait).
       if (sk_free) wait_q <= {NumWarps{1'b0}};   // about when the skid frees
       else if (w_v && w_rep && !w_haz && !w_dv && !w_fq) wait_q[w_w] <= 1'b1;
@@ -1163,10 +1170,14 @@ module mgpu_core #(
     if (x_go && x_mem && sk_v_q) pr_skid = pr_skid + 1;
     if (x_go && d_dv && div_busy_q) pr_div = pr_div + 1;
     if (x_go && d_fpl && !fpu_rdy) pr_fpu = pr_fpu + 1;
-    if (done_o && HasF != 0) $display("FPUPROBE starve=%0d back=%0d busy=%0d", g_fpu.u_fpu.pr_starve,
-                                      g_fpu.u_fpu.pr_back, g_fpu.u_fpu.pr_busy);
-    if (done_o) $display("PROBE haz=%0d (fp %0d, mem %0d) skid=%0d div=%0d fpu=%0d skfe=%0d skslot=%0d wbwait=%0d lsucv_wait=%0d",
-                         pr_haz, pr_hazfp, pr_hazld, pr_skid, pr_div, pr_fpu, pr_skfe, pr_skslot, pr_wbv, pr_lcv);
+    if (done_o != 2'b00 && HasF != 0)
+      $display("FPUPROBE starve=%0d back=%0d busy=%0d", g_fpu.u_fpu.pr_starve,
+               g_fpu.u_fpu.pr_back, g_fpu.u_fpu.pr_busy);
+    if (done_o != 2'b00) begin
+      $write("PROBE haz=%0d (fp %0d, mem %0d) skid=%0d div=%0d fpu=%0d ",
+             pr_haz, pr_hazfp, pr_hazld, pr_skid, pr_div, pr_fpu);
+      $display("skfe=%0d skslot=%0d wbwait=%0d lsucv_wait=%0d", pr_skfe, pr_skslot, pr_wbv, pr_lcv);
+    end
   end
 `endif
 
@@ -1231,6 +1242,8 @@ module mgpu_core #(
   reg [1:0]       m_tr_sz, w_tr_sz;
   reg [NL*32-1:0] m_tr_a, w_tr_a, m_tr_d, w_tr_d;
   reg [31:0]      seq_q   [0:NumWarps-1];
+  wire [31:0]     tr_lw   = {{(32-WarpW){1'b0}}, w_w & (HW[WarpW-1:0] - 1'b1)};     // in the block
+  wire [31:0]     tr_wblw = {{(32-WarpW){1'b0}}, wb_w_q & (HW[WarpW-1:0] - 1'b1)};
   reg [31:0]      tr_seq  [0:NumWarps*32-1];
   reg [31:0]      tr_pc   [0:NumWarps*32-1];
   integer t;
@@ -1250,7 +1263,7 @@ module mgpu_core #(
             t_sdata = w_tr_d[t*32 +: 32] & ((w_tr_sz == 2'd0) ? 32'hFF :
                                             (w_tr_sz == 2'd1) ? 32'hFFFF : 32'hFFFF_FFFF);
             $fwrite(trace_fd, "%0d %0d %08x %0d %08x %08x %0d %08x %0d\n",
-                    bid_m[w_w[WarpW-1]], (w_w & (HW[WarpW-1:0] - 1'b1)) * NL + t,
+                    bid_m[w_w[WarpW-1]], tr_lw * NL + t,
                     {{(30-ImemAw){1'b0}}, w_pc, 2'b00},
                     (w_we ? w_rd : 5'd0), w_rf ? w_res[t*32 +: 32] : 32'd0,
                     w_tr_st ? w_tr_a[t*32 +: 32] : 32'd0,
@@ -1263,7 +1276,7 @@ module mgpu_core #(
       for (t = 0; t < NL; t = t + 1)
         if (wb_act_q[t])
           $fwrite(trace_fd, "%0d %0d %08x %0d %08x %08x %0d %08x %0d\n",
-                  bid_m[wb_w_q[WarpW-1]], (wb_w_q & (HW[WarpW-1:0] - 1'b1)) * NL + t,
+                  bid_m[wb_w_q[WarpW-1]], tr_wblw * NL + t,
                   tr_pc[wb_w_q*32 + wb_rd_q], wb_rd_q,
                   wb_res_q[t*32 +: 32], 32'd0, 0, 32'd0, tr_seq[wb_w_q*32 + wb_rd_q]);
     end

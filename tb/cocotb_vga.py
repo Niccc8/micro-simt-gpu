@@ -4,7 +4,8 @@ vga_frame (v5): a framebuffer pattern in the SDRAM model (loaded by +sdram_load)
 the VGA pins, every source pixel as 2 x 2 display pixels. The host enables the scan-out and
 sets the framebuffer address. The test then waits for a vertical sync, counts the 28 (v6)
 back-porch lines (hs rising edges), and samples the 640 x 480 visible pixels in the middle of
-each pixel (2 clock cycles per pixel). It also checks that the frame counter counts frames.
+each pixel (CPP clock cycles per pixel: 3 at the 75 MHz of sim_top, v6). It also checks
+that the frame counter counts frames.
 queue_show (v6): SHOW commands of the launch queue change the scan-out address.
 """
 import os
@@ -16,6 +17,7 @@ from host import CTRL, Host, start
 from mgpulib import queue_commands
 
 W, H = 320, 240
+CPP = 3                     # clock cycles per pixel (sim_top ClkKhz 75000 / 25 MHz)
 FB = 0x8010_0000
 
 
@@ -53,8 +55,8 @@ async def vga_frame(dut):
     first = None
     for y in range(480):
         # hs rose at the end of the sync; this falling edge is in the first cycle of that
-        # pixel. 48 back-porch pixels follow; pixel x then has cycles 96 + 2x and 97 + 2x.
-        for _ in range(2 * 48 - 1):
+        # pixel. 48 back-porch pixels follow; pixel x then starts at cycle CPP (48 + x).
+        for _ in range(CPP * 48 - 1):
             await FallingEdge(dut.clk_i)
         for x in range(640):
             await FallingEdge(dut.clk_i)          # first cycle of the pixel
@@ -62,6 +64,8 @@ async def vga_frame(dut):
             got = (int(dut.vga_r_o.value) << 8) | (int(dut.vga_g_o.value) << 4) | \
                 int(dut.vga_b_o.value)
             exp = pattern(x // 2, y // 2)
+            for _ in range(CPP - 2):
+                await FallingEdge(dut.clk_i)      # rest of the pixel
             if got != exp:
                 bad += 1
                 if first is None:
