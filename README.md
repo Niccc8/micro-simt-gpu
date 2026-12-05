@@ -128,7 +128,7 @@ Without a VGA monitor, two commands show the frames on the computer over the JTA
 python sw/host/mgpu.py snap --out frame.png     # the frame on the VGA port, as a PNG
 python sw/host/mgpu.py live --half              # a window that shows the running demo
 ```
-`live` adds a fifth kernel (gfx_pack, stage 4) to each frame. It packs the frame to 4 bits per pixel (`--half`: every second pixel and row, 160 x 120). The board continues at 60 frames/s; the window shows the newest frame at each read. On the board the window shows 2.7 frames/s at 320 x 240 and 4.3 frames/s with `--half`, because each read over the JTAG UART takes approximately 100 ms or more (D-63).
+`live` adds a fifth kernel (gfx_pack, own entry point; the demo code does not change) to each frame. It packs the frame to 4 bits per pixel (`--half`: every second pixel and row, 160 x 120). The board continues at 60 frames/s; the window shows the newest frame at each read. On the board the window shows 2.7 frames/s at 320 x 240 and 4.3 frames/s with `--half`, because each read over the JTAG UART takes approximately 100 ms or more (D-63).
 
 ## Licence
 

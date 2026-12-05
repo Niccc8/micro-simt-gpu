@@ -213,11 +213,10 @@ RING = 60   # live view: pack buffers; frame n uses buffer n % RING (1 s before 
 
 def start_queue(g: "MGPU", a, half: int | None = None):
     """Load the 3D demo and start one turn of --frames frames on the launch queue (v6). Per
-    frame: the vertex launch (own arguments: the rotation), the setup, bin and raster launches
-    (one argument block per framebuffer), then SHOW; three framebuffers in turn; a JUMP closes
-    the turn. With `half` (0 or 1, live view) a pack launch (gfx_pack.c) after the raster also
-    writes the frame as 4-bit pixels to pack buffer n % RING. Returns the framebuffer and pack
-    buffer addresses."""
+    frame: the 4 launches of mgpulib.gfx3d (own argument blocks), then SHOW; three framebuffers
+    in turn; a JUMP closes the turn. With `half` (0 or 1, live view) a pack launch (gfx_pack.c,
+    entry gfx_pack_start) after the raster also writes the frame as 4-bit pixels to pack
+    buffer n % RING. Returns the framebuffer and pack buffer addresses."""
     import math
     import mgpulib as M
     first = M.gfx3d(a.version, 0.0)
@@ -225,7 +224,6 @@ def start_queue(g: "MGPU", a, half: int | None = None):
     g.write(0, img.imem[:(img.text_bytes + 3) // 4])
     for addr, data in img.segments + first.inputs:
         g.write_bytes(addr, data)
-    steps = first.launches()                          # (args, bdim, gdim) of stages 0-3
     size = 2 * M.GFX_W * M.GFX_H
     fb = [first.meta["fb"] + i * size for i in range(3)]   # fb[0] is the last heap item
     top = fb[2] + size
@@ -237,26 +235,21 @@ def start_queue(g: "MGPU", a, half: int | None = None):
         top = packs[-1] + 4 * npack
     slot = iter(range(10 ** 6))
 
-    def put(args: bytes, f: int, stage: int | None = None, tail: bytes = b"") -> int:
+    def put(args: bytes, f: int, tail: bytes = b"") -> int:
         b = bytearray(args)
         b[4 * 8:4 * 9] = f.to_bytes(4, "little")     # gfx_args_t.fb
-        if stage is not None:
-            b[0:4] = stage.to_bytes(4, "little")     # gfx_args_t.stage
         argp = (top + 255 & ~255) + 256 * next(slot)
         g.write_bytes(argp, bytes(b) + tail)
         return argp
 
-    fixed = [[put(steps[s][0], f) for s in (1, 2, 3)] for f in fb]
     cmds = []
     for n in range(a.frames):
         f = fb[n % 3]
-        args, bdim, gdim = M.gfx3d(a.version, 2 * math.pi * n / a.frames).launches()[0]
-        cmds.append(("launch", first.entry, put(args, f), bdim, gdim))
-        cmds += [("launch", first.entry, fixed[n % 3][s - 1], steps[s][1], steps[s][2])
-                 for s in (1, 2, 3)]
+        steps = M.gfx3d(a.version, 2 * math.pi * n / a.frames).steps
+        cmds += [("launch", first.entry, put(args, f), bdim, gdim) for args, bdim, gdim in steps]
         if half is not None:
             tail = packs[n % RING].to_bytes(4, "little") + half.to_bytes(4, "little")
-            cmds.append(("launch", first.entry, put(steps[3][0], f, 4, tail),
+            cmds.append(("launch", img.symbols["gfx_pack_start"], put(steps[3][0], f, tail),
                          (M.GFX_W >> half) // 8, M.GFX_H >> half))
         cmds.append(("show", f))
     qbase = (top + 255 & ~255) + 256 * next(slot)

@@ -8,10 +8,10 @@
  *               intensity (2^20), pixel box.
  *   gfx_bin     one block: triangles per 16 x 16 tile with shared-memory atomics, prefix sum,
  *               lists of triangle numbers per tile.
- *   gfx_pack    (v6 live view) the framebuffer as 4-bit pixels for the host link.
  *   gfx_raster  one block per tile; each warp covers an 8 x 4 pixel block (a column of 4
  *               pixels per thread) and skips the triangles whose box misses it; integer
  *               arithmetic only: edge test, depth test, intensity; writes the tile.
+ *   gfx_pack    (v6 live view, own entry) the framebuffer as 4-bit pixels for the host link.
  * All raster planes are integers at pixel (x, y): value = a * x + b * y + c, evaluated at the
  * pixel center. A pixel is inside a triangle when its three edge values are >= 0. Integer
  * edges on snapped vertices are exact, so two triangles with a common edge leave no gap. */
@@ -59,7 +59,7 @@ typedef struct {            /* arguments of all four kernels */
     float light[3];         /* unit vector to the light */
     uint32_t palette[16];   /* intensity level -> pixel color */
     uint32_t bg;            /* background color */
-    uint32_t *pack;         /* v6 live view (stage 4): 4-bit pixels, 8 per word (gfx_pack.c) */
+    uint32_t *pack;         /* v6 live view (gfx_pack.c): 4-bit pixels, 8 per word */
     uint32_t pack_half;     /* 1: every second pixel and row (160 x 120) */
 } gfx_args_t;
 #endif
