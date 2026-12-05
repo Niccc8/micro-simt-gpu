@@ -10,7 +10,8 @@ It follows the same rules as the RTL where the rules are visible in a trace:
   - Fault priority: illegal, ecall/ebreak, memory (lowest lane; misaligned first),
     divergence, fetch fault on the next PC.
   - Address translation for GLOBAL and LOCAL (docs/DECISIONS.md D-13).
-  - v3+: SHARED window (16 KB per core, kept from block to block), interleaved LOCAL stacks
+  - v3+: SHARED window (16 KB per core, kept from block to block; v6: one per half of the
+    core, block b in half b % 2, D-61), interleaved LOCAL stacks
     (D-23), and `bar`: a warp at a barrier waits until every warp with live threads is at one.
     v6 (D-59): a lane that executes `bar` waits (it leaves the issue selection) until every
     live lane of its warp has executed a `bar`; only then is the warp at the barrier. (Before
@@ -101,8 +102,13 @@ class Config:
         return self.version >= 5
 
     @property
+    def resident(self) -> int:
+        """v6: two blocks resident; block b uses half b % 2 (stacks, shared memory)."""
+        return 2 if self.version >= 6 else 1
+
+    @property
     def local_bytes(self) -> int:
-        return self.num_warps * self.num_lanes * self.stack_bytes
+        return self.resident * self.num_warps * self.num_lanes * self.stack_bytes
 
 
 @dataclass
@@ -122,9 +128,10 @@ def s32(value: int) -> int:
     return sext(value, 32)
 
 
-def translate(cfg: Config, addr: int) -> int | None:
+def translate(cfg: Config, addr: int, half: int = 0) -> int | None:
     """Virtual address to an index of Machine.mem, or None for an access fault.
-    Indexes below SDRAM_BYTES are SDRAM byte addresses; shared memory follows them."""
+    Indexes below SDRAM_BYTES are SDRAM byte addresses; shared memory follows them (v6: one
+    16 KB window per half of the core, `half` = bid % 2)."""
     if addr >> 26 == 0b100000 and (addr & 0x3FF_FFFF) < LOCAL_PHYS:
         return addr & 0x3FF_FFFF
     if addr >> 28 == 0x2 and (addr & 0x0FFF_FFFF) < cfg.local_bytes:
@@ -132,11 +139,11 @@ def translate(cfg: Config, addr: int) -> int | None:
         if not cfg.has_mem3:
             return LOCAL_PHYS + v
         # Interleaved stacks (D-23): word w of thread slot t at (w * T + t) * 4.
-        threads = cfg.num_warps * cfg.num_lanes
+        threads = cfg.resident * cfg.num_warps * cfg.num_lanes
         t, o = divmod(v, cfg.stack_bytes)
         return LOCAL_PHYS + ((o >> 2) * threads + t) * 4 + (o & 3)
     if cfg.has_mem3 and addr >> 28 == 0x1 and (addr & 0x0FFF_FFFF) < SHARED_BYTES:
-        return SDRAM_BYTES + (addr & 0x0FFF_FFFF)
+        return SDRAM_BYTES + half * SHARED_BYTES + (addr & 0x0FFF_FFFF)
     return None
 
 
@@ -334,7 +341,7 @@ class Machine:
 
     def __init__(self, cfg: Config | None = None):
         self.cfg = cfg or Config()
-        self.mem = bytearray(SDRAM_BYTES + SHARED_BYTES)
+        self.mem = bytearray(SDRAM_BYTES + 2 * SHARED_BYTES)
         self.imem = [0] * self.cfg.imem_words
         self._dec: dict[int, Decoded] = {}
 
@@ -417,7 +424,8 @@ class Machine:
     def _csr(self, csr: int, warp: int, lane: int, bid, bdim, gdim, argp) -> int:
         cfg = self.cfg
         tid = warp * cfg.num_lanes + lane
-        slot = cfg.core_id * cfg.num_warps * cfg.num_lanes + tid
+        nt = cfg.num_warps * cfg.num_lanes
+        slot = cfg.core_id * cfg.resident * nt + (bid % cfg.resident) * nt + tid
         return {
             CSR_TID: tid, CSR_BID: bid, CSR_BDIM: bdim, CSR_GDIM: gdim, CSR_ARGP: argp,
             CSR_LANE: lane, CSR_WARP: warp, CSR_CORE: cfg.core_id,
@@ -499,7 +507,7 @@ class Machine:
             elif k == "fps":
                 results[lane], fpfl[lane] = fpref.simple(d.f7 >> 2, d.f3 & 3, a, b)
             elif k == "amo":
-                phys = translate(cfg, a)
+                phys = translate(cfg, a, bid % cfg.resident)
                 mis = bool(a & 3)
                 if mem_fault is None and (mis or phys is None or phys < SDRAM_BYTES):
                     mem_fault = (STORE_MISALIGNED if mis else STORE_ACCESS, lane)
@@ -508,7 +516,7 @@ class Machine:
             elif k in ("load", "store"):
                 addr = (a + d.imm) & MASK
                 size = d.f3 & 3
-                phys = translate(cfg, addr)
+                phys = translate(cfg, addr, bid % cfg.resident)
                 mis = (size == 1 and addr & 1) or (size == 2 and addr & 3)
                 if mem_fault is None and (mis or phys is None):
                     if k == "load":

@@ -15,8 +15,9 @@
 // Latency:     Pixel and syncs: registered at the end of their pixel (one pixel later).
 //              Row s (shown first on display line 2s) is read in the 2 lines before it.
 // Assumptions: ClkPerPix >= 2 (the line buffer is read in the first cycle of a pixel).
-//              clk_i = 50 MHz: one pixel every ClkPerPix = 2 cycles gives 25.0 MHz
-//              (640 x 480 at 59.5 Hz, inside the tolerance of VGA monitors). The arbiter
+//              clk_i = 50 MHz: one pixel every ClkPerPix = 2 cycles gives 25.0 MHz (v6: 75 MHz,
+//              3 cycles): 640 x 480 at 60.1 Hz with 520 lines, inside the tolerance of VGA
+//              monitors. The arbiter
 //              grants this client within a few requests (round-robin), so 40 line reads fit
 //              in the 2 display lines (3,200 cycles) of one source line.
 module vga_scan #(
@@ -40,9 +41,11 @@ module vga_scan #(
   output reg          vga_hs_o,
   output reg          vga_vs_o
 );
-  // 640 x 480 timing: visible, front porch, sync, back porch (total 800 x 525).
+  // 640 x 480 timing: visible, front porch, sync, back porch (total 800 x 520). v6: the vertical
+  // back porch is 28 lines (VGA: 33), so a 25.0 MHz pixel clock gives 60.1 Hz (VGA 525 lines:
+  // 59.5 Hz) and the display can show 60 frames per second (D-60).
   localparam [9:0]  HVis = 10'd640, HFp = 10'd16, HSync = 10'd96, HBp = 10'd48;
-  localparam [9:0]  VVis = 10'd480, VFp = 10'd10, VSync = 10'd2,  VBp = 10'd33;
+  localparam [9:0]  VVis = 10'd480, VFp = 10'd10, VSync = 10'd2,  VBp = 10'd28;
   localparam [9:0]  HTot = HVis + HFp + HSync + HBp;
   localparam [9:0]  VTot = VVis + VFp + VSync + VBp;
   localparam [5:0]  LinesPerRow = 6'd40;  // SDRAM lines per source row

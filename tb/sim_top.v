@@ -6,7 +6,7 @@
 // Ports:       As mgpu_top, without the SDRAM pins, plus the model's dump and error ports.
 // Assumptions: InitCycles is short in simulation; the model does not check the 200 us wait.
 module sim_top #(
-  parameter integer NumWarps   = 8,
+  parameter integer NumWarps   = 16,
   parameter integer NumLanes   = 8,
   parameter integer InitCycles = 100,
   parameter integer ImemAw     = 11,

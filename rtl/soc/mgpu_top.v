@@ -11,7 +11,7 @@
 //              0x8 SDRAM, 0xF control registers. Other host addresses read 0 and ignore writes.
 module mgpu_top #(
   parameter integer Version    = 6,
-  parameter integer NumWarps   = 8,
+  parameter integer NumWarps   = 16,   // v6: two resident blocks of 8 warps
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
   parameter integer ClkKhz     = 50000,
@@ -85,7 +85,9 @@ module mgpu_top #(
   // ---------------------------------------------------------------------------------------
   wire        ctrl_ack;
   wire [31:0] ctrl_rdata;
-  wire        core_start, core_done, core_fault;
+  wire        core_start, core_fault, core_idle, core_halt;
+  wire [1:0]  core_done;
+  wire [31:0] core_fault_bid;
   wire [ImemAw-1:0] entry;
   wire [31:0] argp, bid, bdim, gdim, fault_pc;
   wire [4:0]  fault_cause;
@@ -117,7 +119,10 @@ module mgpu_top #(
     .bdim_o             (bdim),
     .gdim_o             (gdim),
     .core_done_i        (core_done),
+    .core_idle_i        (core_idle),
+    .core_halt_i        (core_halt),
     .core_fault_i       (core_fault),
+    .core_fault_bid_i   (core_fault_bid),
     .core_fault_cause_i (fault_cause),
     .core_fault_pc_i    (fault_pc),
     .core_fault_slot_i  (fault_slot),
@@ -187,6 +192,9 @@ module mgpu_top #(
     .gdim_i        (gdim),
     .done_o        (core_done),
     .fault_o       (core_fault),
+    .fault_bid_o   (core_fault_bid),
+    .idle_o        (core_idle),
+    .halt_o        (core_halt),
     .fault_cause_o (fault_cause),
     .fault_pc_o    (fault_pc),
     .fault_slot_o  (fault_slot),

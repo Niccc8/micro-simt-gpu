@@ -20,9 +20,9 @@ read_verilog -formal -I. ram_sdp.v rr_arb.v mgpu_alu.v mgpu_decode.v mgpu_regfil
 prep -top core_fv
 flatten
 # The 32-bit data registers do not affect the pipeline properties: free them. v5: also the
-# FP results (FMA unit, lane dividers, shared FP divider) and the AMO operands.
+# FP results (FMA unit, the divider and its operand registers) and the AMO operands.
 cutpoint w:u_dut.wb_res_q w:u_dut.sk_sdata_q w:u_dut.m_res w:u_dut.w_res w:u_dut.u_lsu.sdata_q w:u_dut.u_lsu.s_res w:u_dut.u_lsu.req_wdata_q w:u_dut.u_lsu.amo_src_q
-cutpoint w:*u_fma.y_o w:*u_fma.fl_o w:*u_div.y_o w:*u_fdiv.y_o w:*u_fdiv.fl_o
+cutpoint w:*u_fma.y_o w:*u_fma.fl_o w:*u_div.y_o w:*u_div.fl_o w:u_dut.dv_a_q w:u_dut.dv_b_q
 opt_clean
 setundef -undriven -anyseq
 setundef -init -zero

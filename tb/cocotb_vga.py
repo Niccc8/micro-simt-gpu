@@ -2,7 +2,7 @@
 
 vga_frame (v5): a framebuffer pattern in the SDRAM model (loaded by +sdram_load) must appear on
 the VGA pins, every source pixel as 2 x 2 display pixels. The host enables the scan-out and
-sets the framebuffer address. The test then waits for a vertical sync, counts the 33
+sets the framebuffer address. The test then waits for a vertical sync, counts the 28 (v6)
 back-porch lines (hs rising edges), and samples the 640 x 480 visible pixels in the middle of
 each pixel (2 clock cycles per pixel). It also checks that the frame counter counts frames.
 queue_show (v6): SHOW commands of the launch queue change the scan-out address.
@@ -45,8 +45,8 @@ async def vga_frame(dut):
     await wait_level(dut.vga_vs_o, 1, 10_000)
     await wait_level(dut.vga_vs_o, 0, 2_000_000)
     await wait_level(dut.vga_vs_o, 1, 10_000)
-    # 33 back-porch lines: their hs pulses end before line 0.
-    for _ in range(33):
+    # 28 back-porch lines (v6, D-60): their hs pulses end before line 0.
+    for _ in range(28):
         await wait_level(dut.vga_hs_o, 0, 4000)
         await wait_level(dut.vga_hs_o, 1, 400)
     bad = 0

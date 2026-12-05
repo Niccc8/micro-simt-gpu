@@ -15,7 +15,11 @@
 //              divider slot (fdiv, fsqrt: mgpu_divsq); the simple ones in X (mgpu_fpsimple).
 //              fflags and frm are per thread; a CSR instruction on them waits until the warp
 //              has no FP instruction in flight.
-// Ports:       start_i starts a block with bid_i. done_o or fault_o pulses when the block ends.
+// Ports:       start_i starts block bid_i in half bid_i[0] of the warps (v6: two resident
+//              blocks, D-61; the controller starts a block only in a free half). done_o[h]
+//              pulses when the block of half h ends. A fault halts both halves; fault_o pulses
+//              when the core is empty, with fault_bid_o. idle_o: no block runs and the
+//              pipeline, LSU, FPU, divider and writeback buffer are empty.
 //              imem_*: fetch port, 1-cycle read latency.
 //              mem_*: 16-byte line requests, valid/grant, then one rvalid per request, in
 //              order (up to 4 requests in flight).
@@ -29,13 +33,13 @@
 // Assumptions: NumWarps and NumLanes are powers of two, NumWarps >= 2.
 //              IMEM holds 2^ImemAw words (11 = 8 KB on the board).
 module mgpu_core #(
-  parameter integer NumWarps   = 8,
+  parameter integer NumWarps   = 16,   // two halves of NumWarps / 2 warps (v6)
   parameter integer NumLanes   = 8,
   parameter integer StackBytes = 256,
   parameter integer CoreId     = 0,
   parameter integer ImemAw     = 11,
   parameter integer L1Lines    = 512,  // L1 lines of 16 bytes (8 KB)
-  parameter integer ShWords    = 512,  // words per shared-memory bank (8 banks: 16 KB)
+  parameter integer ShWords    = 512,  // words per bank per block (8 banks: 16 KB per half)
   parameter integer LsuSlots   = 4,    // load instructions in flight in the LSU (v4)
   parameter integer HasF       = 1,    // Zfinx FP32 (v5)
   parameter integer FpuDepth   = 64,   // FPU input queue entries (v5)
@@ -50,8 +54,11 @@ module mgpu_core #(
   input  wire [31:0]            bid_i,
   input  wire [31:0]            bdim_i,
   input  wire [31:0]            gdim_i,
-  output reg                    done_o,
+  output reg  [1:0]             done_o,
   output reg                    fault_o,
+  output reg  [31:0]            fault_bid_o,
+  output wire                   idle_o,
+  output wire                   halt_o,        // a half faulted: start no further block
   output reg  [4:0]             fault_cause_o,
   output reg  [31:0]            fault_pc_o,
   output reg  [7:0]             fault_slot_o,
@@ -92,6 +99,7 @@ module mgpu_core #(
   localparam integer ShBytes    = 8 * 4 * ShWords;
   localparam integer SW         = $clog2(StackBytes);           // stack offset bits
   localparam integer TW         = $clog2(NumWarps * NumLanes);  // thread slot bits
+  localparam integer HW         = NumWarps / 2;                 // warps per half (one block)
   // FP instructions of one warp in flight: input queue, units and output queue, writeback
   // buffer, divider slot.
   localparam integer FcW        = $clog2(FpuDepth + FpuOut + 3);
@@ -99,8 +107,8 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // Warp state
   // ---------------------------------------------------------------------------------------
-  reg                         run_q;       // a block is running
-  reg                         halt_q;      // a fault was seen: issue stops, then drain
+  reg [1:0]                   run_q;       // half h runs a block (v6: two blocks)
+  reg [1:0]                   halt_q;      // half h faulted: its issue stops (v6: per half)
   reg [NumWarps*NL-1:0]       live_q;
   // Per-warp rows whose width is not a power of two are arrays indexed by warp, so a read
   // is a plain mux (a flat vector indexed by warp * 88 made Quartus build a multiplier).
@@ -122,10 +130,11 @@ module mgpu_core #(
   reg [NumWarps*32-1:0]       hzm_q;       // the registers its replayed instruction needs
   reg [NumWarps*32-1:0]       sb_q;        // scoreboard: pending load or divide results
   reg [WarpW-1:0]             rr_q;
-  reg [31:0]                  argp_q, bid_q, bdim_q, gdim_q;
-  reg [4:0]                   f_cause_q;
-  reg [31:0]                  f_pc_q;
-  reg [7:0]                   f_slot_q;
+  reg [31:0]                  argp_q, bdim_q, gdim_q;
+  reg [31:0]                  bid_m [0:1]; // block number per half
+  reg [4:0]                   f_cause_m [0:1];   // first fault of each half
+  reg [31:0]                  f_pc_m    [0:1];
+  reg [7:0]                   f_slot_m  [0:1];
 
   wire llu_need_slot;
   reg  llu_bub_sent_q;   // a bubble for the writeback buffer is on its way to W
@@ -141,7 +150,7 @@ module mgpu_core #(
   for (gw = 0; gw < NumWarps; gw = gw + 1) begin : g_warp
     assign ready[gw]     = (|wact_q[gw*NL +: NL]) && !infl_q[gw] && !wait_q[gw] && !waitd_q[gw] &&
                            !waitf_q[gw] &&
-                           !sel_pend_q[gw] && !bar_q[gw] && !sb_wait[gw];
+                           !sel_pend_q[gw] && !bar_q[gw] && !sb_wait[gw] && !halt_q[gw / HW];
     // A scoreboard-replayed warp waits until the registers of its instruction are written.
     // Bit 0 (x0 is never pending) stands for "FP instructions in flight" (FP CSR access).
     assign fpc_nz[gw]    = fpc_q[gw*FcW +: FcW] != {FcW{1'b0}};
@@ -166,8 +175,8 @@ module mgpu_core #(
     end
   end
 
-  wire bubble = run_q && llu_need_slot && wb_old_q && !llu_bub_sent_q;   // a W slot for the LLU
-  wire issue  = run_q && !halt_q && !bubble && pick_found;
+  wire bubble = run_q != 2'b00 && llu_need_slot && wb_old_q && !llu_bub_sent_q;   // a W slot for the LLU
+  wire issue  = run_q != 2'b00 && !bubble && pick_found;
 
   // Stage registers. Each stage: valid (v), bubble marker (bub), warp (w), pc, active lanes.
   reg              s_v, f_v, r_v, x_v, m_v, w_v;
@@ -292,14 +301,15 @@ module mgpu_core #(
   wire [31:0] x_pc32 = {{(30-ImemAw){1'b0}}, x_pc, 2'b00};
   wire [31:0] pc_imm = x_pc32 + d_imm;   // one branch/jal target adder for the warp
 
+  wire [WarpW-1:0] x_lw = x_w & (HW[WarpW-1:0] - 1'b1);   // warp in its block (v6)
   reg [31:0] csr_uni;                    // uniform CSR values: one mux for the warp
   always @(*) begin
     case (d_csr)
-      CSR_BID:  csr_uni = bid_q;
+      CSR_BID:  csr_uni = bid_m[x_w[WarpW-1]];
       CSR_BDIM: csr_uni = bdim_q;
       CSR_GDIM: csr_uni = gdim_q;
       CSR_ARGP: csr_uni = argp_q;
-      CSR_WARP: csr_uni = {{(32-WarpW){1'b0}}, x_w};
+      CSR_WARP: csr_uni = {{(32-WarpW){1'b0}}, x_lw};
       CSR_CORE: csr_uni = CoreId;
       default:  csr_uni = 32'd0;
     endcase
@@ -353,8 +363,8 @@ module mgpu_core #(
     // Address adder for loads, stores and jalr (off the ALU result path).
     wire [31:0] agen = x_opa[gl*32 +: 32] + d_imm;
 
-    wire [31:0] tid  = x_w * NL + gl;
-    wire [31:0] slot = CoreId * NumWarps * NL + tid;
+    wire [31:0] tid  = x_lw * NL + gl;                               // in the block
+    wire [31:0] slot = CoreId * NumWarps * NL + x_w * NL + gl;      // stack: unique per half
     // FP CSRs (v5): old value; new value of a csrrw/csrrs/csrrc (immediate forms: uimm).
     wire [4:0]  ffl   = x_ffl[gl*5 +: 5];
     wire [2:0]  frm   = x_frm[gl*3 +: 3];
@@ -404,7 +414,10 @@ module mgpu_core #(
     wire in_shared = (agen[31:28] == REGION_SHARED) && ({4'd0, agen[27:0]} < ShBytes);
     wire [19:0] lo = agen[19:0];
     wire [19:0] lmap = {lo[19:SW+TW], lo[SW-1:2], lo[SW+TW-1:SW], lo[1:0]};
-    assign lane_phys[gl*26 +: 26] = in_local ? (LOCAL_PHYS | {6'd0, lmap}) : agen[25:0];
+    // Shared memory: bit 14 selects the half's 16 KB (v6).
+    assign lane_phys[gl*26 +: 26] = in_local ? (LOCAL_PHYS | {6'd0, lmap}) :
+                                    in_shared ? {agen[25:15], x_w[WarpW-1], agen[13:0]} :
+                                    agen[25:0];
     assign lane_shm[gl] = in_shared;
     // An AMO is legal on shared memory only (D-15).
     assign lane_acc[gl] = d_amo ? !in_shared : !(in_global || in_local || in_shared);
@@ -454,7 +467,8 @@ module mgpu_core #(
                       (rd_use3 && r_sb[r_instr[31:27]]) || (rd_csrfp && r_fpb) ||
                       (rd_rd_we && r_sb[r_instr[11:7]]);
 
-  wire x_ok      = x_v && !halt_q && !x_haz;       // the operands are current
+  wire x_halt    = halt_q[x_w[WarpW-1]];           // its half faulted
+  wire x_ok      = x_v && !x_halt && !x_haz;       // the operands are current
   // Any fault, for formal (the short forms below must equal it) and the probe counters.
   /* verilator lint_off UNUSEDSIGNAL */
   wire x_go      = x_ok && !(d_illegal || any_badrm || d_ecall || d_ebreak ||
@@ -485,7 +499,7 @@ module mgpu_core #(
   wire div_start = x_sgo && d_dv && !div_busy_q;
   wire fpu_go    = x_sgo && d_fpl && fpu_rdy;
   wire fp_issue  = fpu_go || (div_start && d_fpd);  // FP instructions in flight per warp
-  wire x_replay  = (x_v && !halt_q && x_haz) || (x_ok && x_mem && !sk_free) ||
+  wire x_replay  = (x_v && !x_halt && x_haz) || (x_ok && x_mem && !sk_free) ||
                    (x_ok && d_dv && div_busy_q) || (x_ok && d_fpl && !fpu_rdy);
   // A load, divide or FP long instruction that starts (or parks) sets the pending bit of its
   // rd, in M (m_sb).
@@ -575,7 +589,7 @@ module mgpu_core #(
   wire             take_div, take_lsu, take_fpu;
 
   mgpu_lsu #(.NumLanes(NL), .WarpW(WarpW), .Slots(LsuSlots), .L1Lines(L1Lines),
-             .ShWords(ShWords)) u_lsu (
+             .ShWords(2 * ShWords)) u_lsu (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
     .lat_i       (sk_go),
@@ -593,7 +607,7 @@ module mgpu_core #(
     .w_i         (sk_w_q),
     .rd_i        (sk_rd_q),
     .we_i        (sk_we_q),
-    .inval_i     (start_i && !run_q),
+    .inval_i     (start_i && bid_i == 32'd0),   // the first block of a launch
     .rdy_o       (lsu_rdy),
     .rdy_ld_o    (lsu_rdy_ld),
     .idle_o      (lsu_idle),
@@ -777,19 +791,45 @@ module mgpu_core #(
   // ---------------------------------------------------------------------------------------
   // Sequential logic
   // ---------------------------------------------------------------------------------------
+  wire pipe_empty = !(s_v || f_v || r_v || x_v || m_v || w_v ||
+                      s_bub || f_bub || r_bub || x_bub || m_bub || w_bub);
   // Barrier release: every warp with live threads waits at a barrier.
   reg [NumWarps-1:0] wlive;
   integer bw;
   always @(*)
     for (bw = 0; bw < NumWarps; bw = bw + 1) wlive[bw] = |live_q[bw*NL +: NL];
-  wire bar_rel = (bar_q != {NumWarps{1'b0}}) && ((bar_q | ~wlive) == {NumWarps{1'b1}});
+  // Per half (v6): every warp of the half with live threads waits.
+  reg [NumWarps-1:0] bar_rel;
+  integer bh;
+  always @(*)
+    for (bh = 0; bh < NumWarps; bh = bh + 1)
+      bar_rel[bh] = (bar_q[(bh/HW)*HW +: HW] != {HW{1'b0}}) &&
+                    ((bar_q[(bh/HW)*HW +: HW] | ~wlive[(bh/HW)*HW +: HW]) == {HW{1'b1}});
 
-  wire pipe_empty = !(s_v || f_v || r_v || x_v || m_v || w_v ||
-                      s_bub || f_bub || r_bub || x_bub || m_bub || w_bub);
+  // A half ends its block when its warps have no live thread and nothing in flight or
+  // pending (instruction, selection, register result, FP instruction).
+  wire       core_empty = lsu_idle && fpu_idle && !sk_v_q && !div_busy_q && !wb_v_q &&
+                          pipe_empty && !sel_v_q;
+  reg  [1:0] hdone;
+  integer hh, hw2;
+  always @(*)
+    for (hh = 0; hh < 2; hh = hh + 1) begin
+      hdone[hh] = run_q[hh] && !halt_q[hh];
+      for (hw2 = hh * HW; hw2 < hh * HW + HW; hw2 = hw2 + 1)
+        if (wlive[hw2] || infl_q[hw2] || sel_pend_q[hw2] || fpc_nz[hw2] ||
+            sb_q[hw2*32 +: 32] != 32'd0)
+          hdone[hh] = 1'b0;
+    end
+  assign idle_o = run_q == 2'b00 && core_empty;
+  assign halt_o = halt_q != 2'b00;
+
   integer w, l;
+  // The half whose fault is reported: the faulted one, or the lower block number of two.
+  wire fh = halt_q == 2'b10 || (halt_q == 2'b11 && bid_m[1] < bid_m[0]);
+  wire [31:0] start_h = {31'd0, bid_i[0]};   // the half of the block that starts
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      run_q <= 1'b0; halt_q <= 1'b0; done_o <= 1'b0; fault_o <= 1'b0;
+      run_q <= 2'b00; halt_q <= 2'b00; done_o <= 2'b00; fault_o <= 1'b0;
       live_q <= {NumWarps*NL{1'b0}}; infl_q <= {NumWarps{1'b0}}; wait_q <= {NumWarps{1'b0}};
       waitd_q <= {NumWarps{1'b0}}; waitf_q <= {NumWarps{1'b0}}; fpc_q <= {NumWarps*FcW{1'b0}};
       llu_bub_sent_q <= 1'b0; wb_old_q <= 1'b0; ev_replay_q <= 1'b0; wb_v_q <= 1'b0;
@@ -802,44 +842,48 @@ module mgpu_core #(
       rr_q <= {WarpW{1'b0}};
       sel_v_q <= 1'b0;
     end else begin
-      done_o  <= 1'b0;
+      done_o  <= 2'b00;
       fault_o <= 1'b0;
 
-      // Block start and end. The block ends when no thread is live (or after a fault), the
-      // pipeline is empty, and the LSU, skid buffer, dividers and writeback buffer are empty.
-      if (start_i && !run_q) begin
-        for (w = 0; w < NumWarps; w = w + 1) begin
-          wpc_m[w] <= entry_i;
-          for (l = 0; l < NL; l = l + 1) begin
-            live_q[w*NL + l] <= (w * NL + l) < bdim_i;
-            wact_q[w*NL + l] <= (w * NL + l) < bdim_i;
-            tpc_m[w][l*ImemAw +: ImemAw] <= entry_i;
-            tdep_q[(w*NL + l)*4 +: 4] <= 4'd0;
+      // Block start (in half bid_i[0]) and end (hdone). After a fault the core drains, then
+      // reports it and stops both halves.
+      if (start_i) begin
+        for (w = 0; w < NumWarps; w = w + 1)
+          if (w / HW == start_h) begin
+            wpc_m[w] <= entry_i;
+            for (l = 0; l < NL; l = l + 1) begin
+              live_q[w*NL + l] <= ((w % HW) * NL + l) < bdim_i;
+              wact_q[w*NL + l] <= ((w % HW) * NL + l) < bdim_i;
+              park_q[w*NL + l] <= 1'b0;
+              tpc_m[w][l*ImemAw +: ImemAw] <= entry_i;
+              tdep_q[(w*NL + l)*4 +: 4] <= 4'd0;
+            end
+            bar_q[w] <= 1'b0;
+            sbw_q[w] <= 1'b0;
           end
+        argp_q <= argp_i; bdim_q <= bdim_i; gdim_q <= gdim_i;
+        bid_m[bid_i[0]] <= bid_i;
+        run_q[bid_i[0]] <= 1'b1;
+        if (run_q == 2'b00) begin   // the first block of a launch
+          halt_q <= 2'b00;
+          rr_q   <= {WarpW{1'b1}};
         end
-        bar_q <= {NumWarps{1'b0}};
-        park_q <= {NumWarps*NL{1'b0}};
-        ffl_q <= {NumWarps*NL*5{1'b0}};
-        frm_q <= {NumWarps*NL*3{1'b0}};
-        sbw_q <= {NumWarps{1'b0}};
-        sel_pend_q <= {NumWarps{1'b0}};
-        rr_q   <= {WarpW{1'b1}};
-        argp_q <= argp_i; bid_q <= bid_i; bdim_q <= bdim_i; gdim_q <= gdim_i;
-        run_q  <= 1'b1;
-        halt_q <= 1'b0;
-      end else if (run_q && lsu_idle && fpu_idle && !sk_v_q && !div_busy_q && !wb_v_q &&
-                   pipe_empty && !sel_v_q &&
-                   (halt_q || live_q == {NumWarps*NL{1'b0}})) begin
-        run_q  <= 1'b0;
-        infl_q <= {NumWarps{1'b0}};
-        if (halt_q) begin
-          fault_o       <= 1'b1;
-          fault_cause_o <= f_cause_q;
-          fault_pc_o    <= f_pc_q;
-          fault_slot_o  <= f_slot_q;
-        end else begin
-          done_o <= 1'b1;
+      end
+      for (w = 0; w < 2; w = w + 1)
+        if (hdone[w]) begin
+          run_q[w]  <= 1'b0;
+          done_o[w] <= 1'b1;
         end
+      // After a fault: when no half still runs without a fault and the core is empty, report
+      // the fault of the lower block number (the ISA simulator runs the blocks in order).
+      if (halt_q != 2'b00 && (run_q & ~halt_q) == 2'b00 && run_q != 2'b00 && core_empty) begin
+        run_q         <= 2'b00;
+        infl_q        <= {NumWarps{1'b0}};
+        fault_o       <= 1'b1;
+        fault_cause_o <= f_cause_m[fh];
+        fault_pc_o    <= f_pc_m[fh];
+        fault_slot_o  <= f_slot_m[fh];
+        fault_bid_o   <= bid_m[fh];
       end
 
       // S
@@ -874,7 +918,7 @@ module mgpu_core #(
       x_haz   <= r_v && r_haz;
       x_opa <= r_opa; x_opb <= r_opb; x_opc <= rs3_data;
       // X
-      m_v <= x_v && !halt_q; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
+      m_v <= x_v && !x_halt; m_bub <= x_bub; m_w <= x_w; m_pc <= x_pc; m_act <= x_act;
       m_res <= lane_res; m_npcs <= lane_npc; m_dd <= dd; m_rd <= x_instr[11:7];
       m_we <= d_rd_we; m_exit <= d_exit; m_mul <= d_mul; m_long <= d_ld || d_dv || d_fpl;
       m_rep <= x_replay; m_bar <= d_bar; m_haz <= x_haz; m_dv <= d_dv; m_hzm <= x_hzm;
@@ -885,11 +929,11 @@ module mgpu_core #(
       m_lmf <= lane_mf; m_lmis <= lane_mis; m_lff <= lane_ff; m_lfmis <= lane_fmis;
       // M
       w_flt <= m_fv && m_fault;
-      if (m_fv && m_fault && !halt_q) begin
-        halt_q    <= 1'b1;
-        f_cause_q <= m_cause;
-        f_pc_q    <= {{(30-ImemAw){1'b0}}, m_pc, 2'b00};
-        f_slot_q  <= {{(8-WarpW-LaneW){1'b0}}, m_w, m_flane};
+      if (m_fv && m_fault && !halt_q[m_w[WarpW-1]]) begin   // the first fault of the half
+        halt_q[m_w[WarpW-1]]    <= 1'b1;
+        f_cause_m[m_w[WarpW-1]] <= m_cause;
+        f_pc_m[m_w[WarpW-1]]    <= {{(30-ImemAw){1'b0}}, m_pc, 2'b00};
+        f_slot_m[m_w[WarpW-1]]  <= {{(8-WarpW-LaneW){1'b0}}, m_w & (HW[WarpW-1:0] - 1'b1), m_flane};
       end
       w_v <= m_v; w_bub <= m_bub; w_w <= m_w; w_pc <= m_pc; w_act <= m_act; w_npcs <= m_npcs;
       w_dd <= m_dd;
@@ -943,7 +987,8 @@ module mgpu_core #(
       // Barrier: a warp whose live lanes all retired `bar` waits (commit, at_bar). When every
       // warp with live threads waits, all warps continue. (A warp that waits cannot retire
       // in that cycle.)
-      if (bar_rel) bar_q <= {NumWarps{1'b0}};
+      for (w = 0; w < NumWarps; w = w + 1)   // per bit: a set by the commit stays
+        if (bar_rel[w]) bar_q[w] <= 1'b0;
 
       // Skid buffer: the registers load without the fault check; the valid bit waits for it.
       if (sk_lat) begin
@@ -999,7 +1044,10 @@ module mgpu_core #(
         fpc_q[w*FcW +: FcW] <= fpc_q[w*FcW +: FcW] +
                                {{(FcW-1){1'b0}}, fp_issue && x_w == w[WarpW-1:0]} -
                                {{(FcW-1){1'b0}}, llu_commit && wb_fp_q && wb_w_q == w[WarpW-1:0]};
-        if (!(start_i && !run_q)) begin
+        if (start_i && w / HW == start_h) begin   // a block starts in this half
+          ffl_q[w*NL*5 +: NL*5] <= {NL*5{1'b0}};
+          frm_q[w*NL*3 +: NL*3] <= {NL*3{1'b0}};
+        end else begin
           for (l = 0; l < NL; l = l + 1) begin
             if (w_retire && w_csrw && w_w == w[WarpW-1:0] && w_act[l]) begin
               frm_q[(w*NL + l)*3 +: 3] <= w_csrv[l*8 + 5 +: 3];
@@ -1038,7 +1086,7 @@ module mgpu_core #(
   // Stall causes in SPEC section 8 order: mem, dep, (wb = bubble), bar, idle.
   wire waits_llu = !lsu_idle || !fpu_idle || sk_v_q || div_busy_q || wb_v_q ||
                    ((wait_q | waitd_q | waitf_q | sb_wait) != {NumWarps{1'b0}});
-  wire no_issue  = run_q && !issue && !bubble;
+  wire no_issue  = run_q != 2'b00 && !issue && !bubble;
   wire no_dep    = no_issue && !waits_llu && (infl_q == {NumWarps{1'b0}});
   assign ev_issue_o     = w_retire;
   assign ev_lanes_o     = popcount(w_act);
@@ -1063,7 +1111,7 @@ module mgpu_core #(
     if (sk_v_q && lsu_rdy && !lsu_rdy_ld && sk_load_q) pr_skslot = pr_skslot + 1;
     if (wb_v_q && !llu_commit) pr_wbv = pr_wbv + 1;
     if (lsu_cv && !take_lsu) pr_lcv = pr_lcv + 1;
-    if (x_v && !halt_q && x_haz) begin
+    if (x_v && !x_halt && x_haz) begin
       pr_haz = pr_haz + 1;
       if (d_fpl) pr_hazfp = pr_hazfp + 1;
       if (d_load || d_store) pr_hazld = pr_hazld + 1;
@@ -1158,7 +1206,8 @@ module mgpu_core #(
             t_sdata = w_tr_d[t*32 +: 32] & ((w_tr_sz == 2'd0) ? 32'hFF :
                                             (w_tr_sz == 2'd1) ? 32'hFFFF : 32'hFFFF_FFFF);
             $fwrite(trace_fd, "%0d %0d %08x %0d %08x %08x %0d %08x %0d\n",
-                    bid_q, w_w * NL + t, {{(30-ImemAw){1'b0}}, w_pc, 2'b00},
+                    bid_m[w_w[WarpW-1]], (w_w & (HW[WarpW-1:0] - 1'b1)) * NL + t,
+                    {{(30-ImemAw){1'b0}}, w_pc, 2'b00},
                     (w_we ? w_rd : 5'd0), w_rf ? w_res[t*32 +: 32] : 32'd0,
                     w_tr_st ? w_tr_a[t*32 +: 32] : 32'd0,
                     w_tr_st ? (32'd1 << w_tr_sz) : 32'd0,
@@ -1170,7 +1219,8 @@ module mgpu_core #(
       for (t = 0; t < NL; t = t + 1)
         if (wb_act_q[t])
           $fwrite(trace_fd, "%0d %0d %08x %0d %08x %08x %0d %08x %0d\n",
-                  bid_q, wb_w_q * NL + t, tr_pc[wb_w_q*32 + wb_rd_q], wb_rd_q,
+                  bid_m[wb_w_q[WarpW-1]], (wb_w_q & (HW[WarpW-1:0] - 1'b1)) * NL + t,
+                  tr_pc[wb_w_q*32 + wb_rd_q], wb_rd_q,
                   wb_res_q[t*32 +: 32], 32'd0, 0, 32'd0, tr_seq[wb_w_q*32 + wb_rd_q]);
     end
   end

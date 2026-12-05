@@ -198,19 +198,27 @@ def demo(g: "MGPU", a) -> None:
     g.set_reg("vga_ctrl", 1)
     g.set_reg("qaddr", qbase)
     g.set_reg("qctrl", 1)
-    t0 = time.time()
+    time.sleep(1.0)                                   # the queue runs; skip the start
+    # FRAMES (vertical syncs, 0x038) and SHOWN (0x048) in one read: the ratio is the share of
+    # display refreshes that show a new frame, independent of the host link's timing.
+    r0, t0 = g.read(CTRL + 0x038, 5), time.time()
     time.sleep(a.seconds)
-    shown, wall = g.reg("shown"), time.time() - t0
+    r1, wall = g.read(CTRL + 0x038, 5), time.time() - t0
+    syncs, shown = r1[0] - r0[0], r1[4] - r0[4]
     cycles = g.counters()["cycles"]
+    total_shown = g.reg("shown")
     g.set_reg("qctrl", 0)
     if g.reg("status") & 0b100:
         raise RuntimeError(f"demo: fault {g.reg('fault_cause')} at pc {g.reg('fault_pc'):#x}")
-    per_frame = cycles / max(shown, 1)
-    print(f"demo: {shown} frames shown in {wall:.1f} s = {shown / wall:.1f} frames/s on the VGA "
-          f"port; kernels {per_frame:.0f} cycles/frame = {a.clk_mhz * 1e6 / per_frame:.1f} "
-          f"frames/s rendered at {a.clk_mhz} MHz")
+    refresh = a.clk_mhz * 1e6 / (a.clk_mhz / 25.0 * 800 * 520)   # scan-out timing (D-60)
+    per_frame = cycles / max(total_shown, 1)
+    print(f"demo: {shown} new frames in {syncs} display refreshes ({shown / syncs:.4f} per "
+          f"refresh, {refresh:.2f} Hz) = {refresh * shown / syncs:.2f} frames/s on the VGA port "
+          f"({wall:.1f} s wall clock); kernels {per_frame:.0f} cycles/frame = "
+          f"{a.clk_mhz * 1e6 / per_frame:.1f} frames/s rendered at {a.clk_mhz} MHz")
+    shown_fps = refresh * shown / syncs
     log_board(a.version, "gfx3d_demo", {"status": 2, "counters": {"cycles": int(per_frame)}},
-              a.clk_mhz, a.seed, extra={"shown_fps": round(shown / wall, 2)})
+              a.clk_mhz, a.seed, extra={"shown_fps": round(shown_fps, 2)})
 
 
 def main() -> None:

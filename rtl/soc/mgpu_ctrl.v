@@ -2,7 +2,9 @@
 // mgpu_ctrl - Control and status registers, block dispatcher and performance counters.
 //
 // Purpose:     The host writes the launch parameters and starts a kernel. The dispatcher
-//              gives blocks 0 .. gdim-1 to the core, one at a time (v0 has one core).
+//              gives blocks 0 .. gdim-1 to the core in order; v6: two blocks resident, block b
+//              in half b % 2 of the core (D-61). The launch is done when every block is done
+//              and the core is empty.
 //              v6 launch queue: the controller reads 16-byte commands from SDRAM and runs
 //              them without the host: LAUNCH, SHOW (framebuffer at the next vertical sync),
 //              JUMP, END.
@@ -52,8 +54,11 @@ module mgpu_ctrl #(
   output reg  [31:0] bid_o,
   output reg  [31:0] bdim_o,
   output reg  [31:0] gdim_o,
-  input  wire        core_done_i,
+  input  wire [1:0]  core_done_i,        // per half
+  input  wire        core_idle_i,
+  input  wire        core_halt_i,        // a block faulted: start no further block
   input  wire        core_fault_i,
+  input  wire [31:0] core_fault_bid_i,
   input  wire [4:0]  core_fault_cause_i,
   input  wire [31:0] core_fault_pc_i,
   input  wire [7:0]  core_fault_slot_i,
@@ -90,6 +95,8 @@ module mgpu_ctrl #(
   localparam [4:0] CAUSE_CONFIG = 5'd31;
 
   reg        busy_q, done_q, fault_q;
+  reg [31:0] next_q, left_q;          // next block to start; blocks not yet done
+  reg [1:0]  hbusy_q;                 // half h of the core has a block
   reg [31:0] entry_q;
   reg [4:0]  fault_cause_q;
   reg [31:0] fault_pc_q, fault_bid_q;
@@ -126,16 +133,17 @@ module mgpu_ctrl #(
   // Counter increments, registered (v6 timing: the events come from deep core logic). An
   // event counts one cycle late, and only if it came while busy.
   reg [NumCnt*5-1:0] inc_q;
+  wire [1:0] done_n = {1'b0, core_done_i[0]} + {1'b0, core_done_i[1]};   // blocks done now
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) inc_q <= {NumCnt*5{1'b0}};
     else inc_q <= !busy_q ? {NumCnt*5{1'b0}} : {
       4'd0, ev_fpu_i,       4'd0, ev_stall_bar_i, 4'd0, ev_conf_i,     4'd0, ev_txn_i,
       4'd0, ev_l1_miss_i,   4'd0, ev_l1_hit_i,    4'd0, ev_replay_i,   4'd0, ev_idle_i,
-      4'd0, ev_stall_wb_i,  4'd0, ev_stall_dep_i, 4'd0, ev_stall_mem_i, 4'd0, core_done_i,
+      4'd0, ev_stall_wb_i,  4'd0, ev_stall_dep_i, 4'd0, ev_stall_mem_i, 3'd0, done_n,
       ev_dram_wr_i, 4'd0,   ev_dram_rd_i, 4'd0,   4'd0, ev_mem_i,
       ev_issue_i ? {1'b0, ev_lanes_i} : 5'd0,     4'd0, ev_issue_i,    5'd1};
   end
-  wire bad_cfg = bdim_o == 32'd0 || bdim_o > NumWarps * NumLanes ||
+  wire bad_cfg = bdim_o == 32'd0 || bdim_o > (NumWarps / 2) * NumLanes ||
                  entry_q[31:ImemAw+2] != {(30-ImemAw){1'b0}} || entry_q[1:0] != 2'd0;
 
   // Register read mux. The counter word is selected in the first cycle (cnt_rd_q).
@@ -265,19 +273,20 @@ module mgpu_ctrl #(
         endcase
       end
 
-      // Dispatcher
+      // Dispatcher: start the next block when its half is free; count the blocks done.
       if (launch) begin
         done_q  <= 1'b0;
         fault_q <= 1'b0;
-        bid_o   <= 32'd0;
+        next_q  <= 32'd0;
+        left_q  <= gdim_o;
+        hbusy_q <= 2'b00;
         if (bad_cfg) begin
           fault_q       <= 1'b1;
           fault_cause_q <= CAUSE_CONFIG;
         end else if (gdim_o == 32'd0) begin
           done_q <= 1'b1;
         end else begin
-          busy_q       <= 1'b1;
-          core_start_o <= 1'b1;
+          busy_q <= 1'b1;
         end
       end else if (busy_q && core_fault_i) begin
         busy_q        <= 1'b0;
@@ -285,14 +294,20 @@ module mgpu_ctrl #(
         fault_cause_q <= core_fault_cause_i;
         fault_pc_q    <= core_fault_pc_i;
         fault_slot_q  <= core_fault_slot_i;
-        fault_bid_q   <= bid_o;
-      end else if (busy_q && core_done_i) begin
-        if (bid_o + 32'd1 == gdim_o) begin
+        fault_bid_q   <= core_fault_bid_i;
+      end else if (busy_q) begin
+        if (next_q != gdim_o && !hbusy_q[next_q[0]] && !core_start_o && !core_halt_i) begin
+          core_start_o      <= 1'b1;
+          bid_o             <= next_q;
+          next_q            <= next_q + 32'd1;
+          hbusy_q[next_q[0]] <= 1'b1;
+        end
+        for (k = 0; k < 2; k = k + 1)
+          if (core_done_i[k]) hbusy_q[k] <= 1'b0;
+        left_q <= left_q - {30'd0, done_n};
+        if (left_q == 32'd0 && core_idle_i) begin
           busy_q <= 1'b0;
           done_q <= 1'b1;
-        end else begin
-          bid_o        <= bid_o + 32'd1;
-          core_start_o <= 1'b1;
         end
       end
 

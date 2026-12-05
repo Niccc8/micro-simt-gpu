@@ -28,7 +28,7 @@
 //              Miss: 2 cycles plus the SDRAM latency. A store ends when its last line is in
 //              the request register (posted).
 // Assumptions: Lane addresses are aligned to the access size (the core checks this). Shared
-//              lanes use addr bits [13:0], SDRAM lanes bits [25:0]. The memory answers in
+//              lanes use addr bits [ShAw+4:0], SDRAM lanes bits [25:0]. The memory answers in
 //              order, and two read responses never come in consecutive cycles (the SDRAM
 //              sends one read burst per 8 cycles). One data extractor: a
 //              fill that arrives with shared-pass data waits one cycle in a fill buffer; an L1
@@ -38,7 +38,7 @@ module mgpu_lsu #(
   parameter integer WarpW    = 3,
   parameter integer Slots    = 2,       // load instructions waiting for data at one time
   parameter integer L1Lines  = 512,     // 16-byte lines (8 KB)
-  parameter integer ShWords  = 512      // words per shared-memory bank (8 banks: 16 KB)
+  parameter integer ShWords  = 512      // words per shared-memory bank (8 banks: 32 ShWords bytes)
 ) (
   input  wire                   clk_i,
   input  wire                   rst_ni,
@@ -87,6 +87,7 @@ module mgpu_lsu #(
   localparam integer IdxW  = $clog2(L1Lines);
   localparam integer TagW  = 22 - IdxW;
   localparam integer ShAw  = $clog2(ShWords);
+  localparam integer WdW   = ShAw + 3;          // shared word address: {bank row, bank}
   localparam integer QD    = 4;                       // response queue depth
 
   localparam [1:0] S_IDLE = 2'd0, S_RUN = 2'd1, S_G1 = 2'd2, S_FENCE = 2'd3;
@@ -114,7 +115,7 @@ module mgpu_lsu #(
 
   // Per-lane fields of the front-end instruction.
   wire [NL*22-1:0] line;
-  wire [NL*12-1:0] word;      // shared word address
+  wire [NL*WdW-1:0] word;     // shared word address
   wire [NL*4-1:0]  bm;        // byte mask inside the word
   wire [NL*32-1:0] rep;       // store data, repeated to every byte position
   wire [NL*16-1:0] lmask;     // byte mask inside the line
@@ -126,7 +127,7 @@ module mgpu_lsu #(
     wire [3:0]  m = (size_q == 2'd0) ? (4'b0001 << a[1:0]) :
                     (size_q == 2'd1) ? (a[1] ? 4'b1100 : 4'b0011) : 4'b1111;
     assign line[gl*22 +: 22]  = a[25:4];
-    assign word[gl*12 +: 12]  = a[13:2];
+    assign word[gl*WdW +: WdW] = a[WdW+1:2];
     assign bm[gl*4 +: 4]      = m;
     assign rep[gl*32 +: 32]   = (size_q == 2'd0) ? {4{d[7:0]}} :
                                 (size_q == 2'd1) ? {2{d[15:0]}} : d;
@@ -184,7 +185,7 @@ module mgpu_lsu #(
       for (pi = 0; pi < NL; pi = pi + 1) begin
         for (pj = 0; pj < NL; pj = pj + 1) begin
           sbk_q[pi*NL + pj] <= addr_i[pi*26 + 2 +: 3] == addr_i[pj*26 + 2 +: 3];
-          swd_q[pi*NL + pj] <= addr_i[pi*26 + 2 +: 12] == addr_i[pj*26 + 2 +: 12];
+          swd_q[pi*NL + pj] <= addr_i[pi*26 + 2 +: WdW] == addr_i[pj*26 + 2 +: WdW];
         end
         for (pj = 0; pj < 8; pj = pj + 1) boh_q[pi*8 + pj] <= addr_i[pi*26 + 2 +: 3] == pj[2:0];
       end
@@ -220,7 +221,7 @@ module mgpu_lsu #(
     for (b = 0; b < 8; b = b + 1)
       for (l = 0; l < NL; l = l + 1)
         if (served[l] && boh_q[l*8 + b]) begin
-          b_addr[b*ShAw +: ShAw] = b_addr[b*ShAw +: ShAw] | word[l*12 + 3 +: ShAw];
+          b_addr[b*ShAw +: ShAw] = b_addr[b*ShAw +: ShAw] | word[l*WdW + 3 +: ShAw];
           b_wdata[b*32 +: 32]    = b_wdata[b*32 +: 32] | rep[l*32 +: 32];
           b_en[b]                = 1'b1;
           if (store_q) b_we[b*4 +: 4] = b_we[b*4 +: 4] | bm[l*4 +: 4];

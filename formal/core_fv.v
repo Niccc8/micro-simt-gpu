@@ -5,10 +5,13 @@
 // the memory protocol: in-order responses, one per granted request, never more than 4 in
 // flight, never a response without a request.
 // The properties are the immediate assertions inside mgpu_core and mgpu_lsu (`ifdef FORMAL).
+// v6: two halves of one warp; the solver starts block 0 or 1 (half bid[0]) when that half is
+// free, as the controller does, so two blocks run at the same time.
 module core_fv (
   input wire         clk_i,
   input wire         rst_ni,
   input wire         start_i,
+  input wire         bid0_i,
   input wire [3:0]   entry_i,
   input wire [31:0]  bdim_i,
   input wire [31:0]  imem_rdata_i,
@@ -16,7 +19,9 @@ module core_fv (
   input wire         mem_rvalid_i,
   input wire [127:0] mem_rdata_i
 );
-  wire        done, fault, mem_req, mem_we;
+  wire        fault, idle, halt, mem_req, mem_we;
+  wire [1:0]  done;
+  wire [31:0] fault_bid;
   wire [3:0]  imem_addr;
   wire [21:0] mem_line;
   wire [127:0] mem_wdata;
@@ -31,8 +36,8 @@ module core_fv (
   mgpu_core #(.NumWarps(2), .NumLanes(2), .ImemAw(4), .L1Lines(4),
               .ShWords(2), .LsuSlots(2), .HasF(1), .FpuDepth(4), .FpuOut(4)) u_dut (
     .clk_i (clk_i), .rst_ni (rst_ni), .start_i (start_i), .entry_i (entry_i),
-    .argp_i (32'h8000_0000), .bid_i (32'd0), .bdim_i (bdim_i), .gdim_i (32'd1),
-    .done_o (done), .fault_o (fault), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
+    .argp_i (32'h8000_0000), .bid_i ({31'd0, bid0_i}), .bdim_i (bdim_i), .gdim_i (32'd2),
+    .done_o (done), .fault_o (fault), .fault_bid_o (fault_bid), .idle_o (idle), .halt_o (halt), .fault_cause_o (fault_cause), .fault_pc_o (fault_pc),
     .fault_slot_o (fault_slot), .imem_addr_o (imem_addr), .imem_rdata_i (imem_rdata_i),
     .mem_req_o (mem_req), .mem_we_o (mem_we), .mem_line_o (mem_line),
     .mem_wdata_o (mem_wdata), .mem_wmask_o (mem_wmask), .mem_gnt_i (mem_gnt_i),
@@ -48,7 +53,15 @@ module core_fv (
   always @(posedge clk_i) init <= 1'b0;
   always @(*) if (init) assume (!rst_ni);
   always @(*) if (!init) assume (rst_ni);
-  always @(*) assume (bdim_i >= 32'd1 && bdim_i <= 32'd4);
+  always @(*) assume (bdim_i >= 32'd1 && bdim_i <= 32'd2);
+  // A block starts only in a free half and not after a fault (the controller's rule).
+  reg [1:0] hb_q = 2'b00;
+  reg       flt_q = 1'b0;
+  always @(posedge clk_i) begin
+    hb_q  <= (hb_q & ~done) | ((start_i && rst_ni) ? (bid0_i ? 2'b10 : 2'b01) : 2'b00);
+    flt_q <= flt_q || fault;
+  end
+  always @(*) if (start_i) assume (!hb_q[bid0_i] && !flt_q && !fault && !halt);
 
   // Memory protocol: grant only a request; respond once per grant, in order, never before it.
   reg [2:0] out_q = 3'd0;
