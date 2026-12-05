@@ -641,7 +641,7 @@ z
    </g>
    <g id="text_1">
     <!-- mgpu_core: one 7-stage pipeline shared by 16 warps -->
-    <g style="fill: #222222" transform="translate(18 28.475391) scale(0.125 -0.125)">
+    <g style="fill: #222222" transform="translate(18 30.113086) scale(0.1875 -0.1875)">
      <defs>
       <path id="DejaVuSans-Bold-50" d="M 3781 2919 
 Q 3994 3244 4286 3414 
@@ -1213,7 +1213,7 @@ z
    </g>
    <g id="text_2">
     <!-- S  select -->
-    <g style="fill: #222222" transform="translate(52.642266 82.555313) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(41.883398 86.103984) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-36" d="M 3834 4519 
 L 3834 3531 
@@ -1260,7 +1260,7 @@ z
    </g>
    <g id="text_3">
     <!-- F  fetch -->
-    <g style="fill: #222222" transform="translate(167.241094 82.555313) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(157.621641 86.103984) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-29" d="M 588 4666 
 L 3834 4666 
@@ -1309,7 +1309,7 @@ z
    </g>
    <g id="text_4">
     <!-- D  read -->
-    <g style="fill: #222222" transform="translate(280.402031 82.555313) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(271.203047 86.103984) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-27" d="M 1791 3756 
 L 1791 909 
@@ -1346,7 +1346,7 @@ z
    </g>
    <g id="text_5">
     <!-- R  decode -->
-    <g style="fill: #222222" transform="translate(386.216016 82.555313) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(373.764023 86.103984) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-35" d="M 2297 2597 
 Q 2675 2597 2839 2737 
@@ -1390,7 +1390,7 @@ z
    </g>
    <g id="text_6">
     <!-- X  execute -->
-    <g style="fill: #222222" transform="translate(496.756406 82.416797) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(483.414609 86.000098) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-3b" d="M 3188 2381 
 L 4806 0 
@@ -1437,7 +1437,7 @@ z
    </g>
    <g id="text_7">
     <!-- M  multiply -->
-    <g style="fill: #222222" transform="translate(607.322812 81.648281) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(593.104219 85.423711) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-30" d="M 588 4666 
 L 2119 4666 
@@ -1471,7 +1471,7 @@ z
    </g>
    <g id="text_8">
     <!-- W  commit -->
-    <g style="fill: #222222" transform="translate(721.152422 82.555313) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(707.688633 86.103984) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-3a" d="M 191 4666 
 L 1344 4666 
@@ -1503,7 +1503,7 @@ z
    </g>
    <g id="text_9">
     <!-- warp select -->
-    <g style="fill: #222222" transform="translate(46.445352 156.065469) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(32.588027 156.270703) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-Bold-5a"/>
      <use xlink:href="#DejaVuSans-Bold-44" transform="translate(92.390625 0)"/>
      <use xlink:href="#DejaVuSans-Bold-55" transform="translate(159.875 0)"/>
@@ -1519,7 +1519,7 @@ z
    </g>
    <g id="text_10">
     <!-- ready warp, -->
-    <g style="fill: #222222" transform="translate(53.611477 178.333969) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(42.443801 176.023734) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-55" d="M 2631 2963 
 Q 2534 3019 2420 3045 
@@ -1705,7 +1705,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(563.828125 0)"/>
     </g>
     <!-- round robin; -->
-    <g style="fill: #222222" transform="translate(53.096672 187.620398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(41.649211 190.357137) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-52" d="M 1959 3097 
 Q 1497 3097 1228 2736 
@@ -1838,7 +1838,7 @@ z
      <use xlink:href="#DejaVuSans-1e" transform="translate(576.84375 0)"/>
     </g>
     <!-- issue PC, mask -->
-    <g style="fill: #222222" transform="translate(48.249422 196.590398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(34.167586 204.202137) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-56" d="M 2834 3397 
 L 2834 2853 
@@ -1976,7 +1976,7 @@ z
    </g>
    <g id="text_11">
     <!-- fetch -->
-    <g style="fill: #222222" transform="translate(174.172266 164.448906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(168.018398 164.428359) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-Bold-49"/>
      <use xlink:href="#DejaVuSans-Bold-48" transform="translate(43.5 0)"/>
      <use xlink:href="#DejaVuSans-Bold-57" transform="translate(111.328125 0)"/>
@@ -1986,7 +1986,7 @@ z
    </g>
    <g id="text_12">
     <!-- IMEM -->
-    <g style="fill: #222222" transform="translate(177.328875 183.430266) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(172.355438 183.889758) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-2c" d="M 628 4666 
 L 1259 4666 
@@ -2033,7 +2033,7 @@ z
      <use xlink:href="#DejaVuSans-30" transform="translate(178.96875 0)"/>
     </g>
     <!-- 8 KB -->
-    <g style="fill: #222222" transform="translate(178.559016 192.396492) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(174.254133 197.728934) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-1b" d="M 2034 2216 
 Q 1584 2216 1326 1975 
@@ -2129,7 +2129,7 @@ z
    </g>
    <g id="text_13">
     <!-- RF read -->
-    <g style="fill: #222222" transform="translate(280.256055 156.888906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(270.984082 157.505859) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-Bold-35"/>
      <use xlink:href="#DejaVuSans-Bold-29" transform="translate(77 0)"/>
      <use xlink:href="#DejaVuSans-Bold-3" transform="translate(145.3125 0)"/>
@@ -2141,7 +2141,7 @@ z
    </g>
    <g id="text_14">
     <!-- rs1, rs2, -->
-    <g style="fill: #222222" transform="translate(284.6895 178.589484) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(277.02075 176.418117) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-14" d="M 794 531 
 L 1825 531 
@@ -2193,7 +2193,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(377.21875 0)"/>
     </g>
     <!-- scoreboard -->
-    <g style="fill: #222222" transform="translate(279.56625 187.972406) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(269.113125 190.900453) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-46" d="M 3122 3366 
 L 3122 2828 
@@ -2229,7 +2229,7 @@ z
      <use xlink:href="#DejaVuSans-47" transform="translate(494.015625 0)"/>
     </g>
     <!-- copy -->
-    <g style="fill: #222222" transform="translate(290.559891 195.584508) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(286.08157 202.649566) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-46"/>
      <use xlink:href="#DejaVuSans-52" transform="translate(54.984375 0)"/>
      <use xlink:href="#DejaVuSans-53" transform="translate(116.171875 0)"/>
@@ -2238,7 +2238,7 @@ z
    </g>
    <g id="text_15">
     <!-- decode -->
-    <g style="fill: #222222" transform="translate(393.831133 156.888906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(385.186699 157.505859) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-Bold-47"/>
      <use xlink:href="#DejaVuSans-Bold-48" transform="translate(71.578125 0)"/>
      <use xlink:href="#DejaVuSans-Bold-46" transform="translate(139.40625 0)"/>
@@ -2249,7 +2249,7 @@ z
    </g>
    <g id="text_16">
     <!-- operands, -->
-    <g style="fill: #222222" transform="translate(393.89318 178.333969) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(384.530777 176.023734) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-52"/>
      <use xlink:href="#DejaVuSans-53" transform="translate(61.1875 0)"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(124.671875 0)"/>
@@ -2261,7 +2261,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(467.546875 0)"/>
     </g>
     <!-- hazard check -->
-    <g style="fill: #222222" transform="translate(388.14893 187.972406) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(375.664652 190.900453) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-4b" d="M 3513 2113 
 L 3513 0 
@@ -2310,7 +2310,7 @@ z
      <use xlink:href="#DejaVuSans-4e" transform="translate(607.921875 0)"/>
     </g>
     <!-- (rs1-3, rd) -->
-    <g style="fill: #222222" transform="translate(393.836578 196.536492) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(384.443414 204.118934) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-b" d="M 1984 4856 
 Q 1566 4138 1362 3434 
@@ -2393,7 +2393,7 @@ z
    </g>
    <g id="text_17">
     <!-- execute × 8 -->
-    <g style="fill: #222222" transform="translate(494.996875 156.813867) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(480.775313 157.393301) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-Bold-99" d="M 4563 3359 
 L 3206 2003 
@@ -2465,7 +2465,7 @@ z
    </g>
    <g id="text_18">
     <!-- ALU, branch, -->
-    <g style="fill: #222222" transform="translate(501.522797 178.650398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(489.611273 176.512137) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-24" d="M 2188 4044 
 L 1331 1722 
@@ -2524,7 +2524,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(603.5 0)"/>
     </g>
     <!-- address, CSR, -->
-    <g style="fill: #222222" transform="translate(499.599961 187.620398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(486.643418 190.357137) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-36" d="M 3425 4513 
 L 3425 3897 
@@ -2601,7 +2601,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(659.234375 0)"/>
     </g>
     <!-- FP simple, MUL -->
-    <g style="fill: #222222" transform="translate(497.274445 196.273969) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(483.054035 203.713734) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-29" d="M 628 4666 
 L 3309 4666 
@@ -2642,7 +2642,7 @@ z
    </g>
    <g id="text_19">
     <!-- MUL, faults -->
-    <g style="fill: #222222" transform="translate(608.5175 156.345703) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(594.89625 156.691055) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-Bold-38" d="M 588 4666 
 L 1791 4666 
@@ -2695,7 +2695,7 @@ z
    </g>
    <g id="text_20">
     <!-- MUL end; -->
-    <g style="fill: #222222" transform="translate(619.577883 178.650398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(610.783254 176.512137) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-30"/>
      <use xlink:href="#DejaVuSans-38" transform="translate(86.28125 0)"/>
      <use xlink:href="#DejaVuSans-2f" transform="translate(159.46875 0)"/>
@@ -2706,7 +2706,7 @@ z
      <use xlink:href="#DejaVuSans-1e" transform="translate(435.359375 0)"/>
     </g>
     <!-- fault priority; -->
-    <g style="fill: #222222" transform="translate(613.226109 187.303969) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(600.97943 189.868734) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-49" d="M 2375 4863 
 L 2375 4384 
@@ -2768,7 +2768,7 @@ z
      <use xlink:href="#DejaVuSans-1e" transform="translate(619.46875 0)"/>
     </g>
     <!-- scoreboard set -->
-    <g style="fill: #222222" transform="translate(610.157227 196.942406) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(596.242676 204.745453) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-56"/>
      <use xlink:href="#DejaVuSans-46" transform="translate(52.09375 0)"/>
      <use xlink:href="#DejaVuSans-52" transform="translate(107.078125 0)"/>
@@ -2787,7 +2787,7 @@ z
    </g>
    <g id="text_21">
     <!-- commit -->
-    <g style="fill: #222222" transform="translate(730.295078 156.888906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(721.402617 157.505859) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-Bold-46"/>
      <use xlink:href="#DejaVuSans-Bold-52" transform="translate(59.28125 0)"/>
      <use xlink:href="#DejaVuSans-Bold-50" transform="translate(127.984375 0)"/>
@@ -2798,7 +2798,7 @@ z
    </g>
    <g id="text_22">
     <!-- next PC; -->
-    <g style="fill: #222222" transform="translate(733.688648 178.589484) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(725.867262 176.418117) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-5b" d="M 3513 3500 
 L 2247 1797 
@@ -2826,7 +2826,7 @@ z
      <use xlink:href="#DejaVuSans-1e" transform="translate(383.453125 0)"/>
     </g>
     <!-- rd (short -->
-    <g style="fill: #222222" transform="translate(733.223977 187.566492) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(725.150051 190.273934) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-55"/>
      <use xlink:href="#DejaVuSans-47" transform="translate(39.359375 0)"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(102.84375 0)"/>
@@ -2838,7 +2838,7 @@ z
      <use xlink:href="#DejaVuSans-57" transform="translate(391.40625 0)"/>
     </g>
     <!-- instructions) -->
-    <g style="fill: #222222" transform="translate(726.532055 196.536492) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(714.821215 204.118934) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-4c"/>
      <use xlink:href="#DejaVuSans-51" transform="translate(27.78125 0)"/>
      <use xlink:href="#DejaVuSans-56" transform="translate(91.15625 0)"/>
@@ -2856,7 +2856,7 @@ z
    </g>
    <g id="text_23">
     <!-- warp state × 16 -->
-    <g style="fill: #222222" transform="translate(89.883984 332.519766) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(69.665977 331.289648) scale(0.135 -0.135)">
      <use xlink:href="#DejaVuSans-Bold-5a"/>
      <use xlink:href="#DejaVuSans-Bold-44" transform="translate(92.390625 0)"/>
      <use xlink:href="#DejaVuSans-Bold-55" transform="translate(159.875 0)"/>
@@ -2876,7 +2876,7 @@ z
    </g>
    <g id="text_24">
     <!-- issue PC, issue mask, live, -->
-    <g style="fill: #222222" transform="translate(81.801438 354.561297) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(55.575188 352.628484) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-59" d="M 191 3500 
 L 800 3500 
@@ -2918,7 +2918,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(1279.53125 0)"/>
     </g>
     <!-- barrier wait; scoreboard: -->
-    <g style="fill: #222222" transform="translate(84.656797 364.181297) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(59.973984 367.448484) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-1d" d="M 750 794 
 L 1409 794 
@@ -2961,7 +2961,7 @@ z
      <use xlink:href="#DejaVuSans-1d" transform="translate(1200.453125 0)"/>
     </g>
     <!-- 32 pending bits per warp -->
-    <g style="fill: #222222" transform="translate(83.802328 373.461938) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(58.657641 381.745687) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-4a" d="M 2906 1791 
 Q 2906 2416 2648 2759 
@@ -3026,15 +3026,15 @@ z
    </g>
    <g id="text_25">
     <g id="patch_49">
-     <path d="M 96.144375 272.08 
-L 119.855625 272.08 
-L 119.855625 260.72 
-L 96.144375 260.72 
+     <path d="M 90.456563 274.68 
+L 125.543438 274.68 
+L 125.543438 258.12 
+L 90.456563 258.12 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- ready -->
-    <g style="fill: #222222" transform="translate(96.624375 268.6075) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(90.936563 269.71125) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-55"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(38.90625 0)"/>
      <use xlink:href="#DejaVuSans-44" transform="translate(100.4375 0)"/>
@@ -3044,7 +3044,7 @@ z
    </g>
    <g id="text_26">
     <!-- register file -->
-    <g style="fill: #222222" transform="translate(325.3275 332.568281) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(310.51125 331.362422) scale(0.135 -0.135)">
      <defs>
       <path id="DejaVuSans-Bold-13ab" d="M 3078 4863 
 L 4206 4863 
@@ -3092,7 +3092,7 @@ z
    </g>
    <g id="text_27">
     <!-- 3 copies (rs1, rs2, rs3) × -->
-    <g style="fill: #222222" transform="translate(309.099656 354.221938) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(284.310281 352.105687) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-99" d="M 4488 3438 
 L 3059 2003 
@@ -3138,7 +3138,7 @@ z
      <use xlink:href="#DejaVuSans-99" transform="translate(1155.671875 0)"/>
     </g>
     <!-- 8 lanes × 512 × 32 bit -->
-    <g style="fill: #222222" transform="translate(312.907188 364.558813) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(290.175938 368.030062) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-18" d="M 691 4666 
 L 3169 4666 
@@ -3190,7 +3190,7 @@ z
      <use xlink:href="#DejaVuSans-57" transform="translate(1097.359375 0)"/>
     </g>
     <!-- (2 M9K per lane each) -->
-    <g style="fill: #222222" transform="translate(314.055344 373.461938) scale(0.074 -0.074)">
+    <g style="fill: #222222" transform="translate(291.944719 381.745687) scale(0.114 -0.114)">
      <defs>
       <path id="DejaVuSans-1c" d="M 703 97 
 L 703 672 
@@ -3248,15 +3248,15 @@ z
    </g>
    <g id="text_28">
     <g id="patch_50">
-     <path d="M 278.78 272.08 
-L 320.26 272.08 
-L 320.26 260.72 
-L 278.78 260.72 
+     <path d="M 268.65 274.68 
+L 330.39 274.68 
+L 330.39 258.12 
+L 268.65 258.12 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- addresses -->
-    <g style="fill: #222222" transform="translate(279.26 269.3825) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(269.13 270.87375) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-44"/>
      <use xlink:href="#DejaVuSans-47" transform="translate(61.28125 0)"/>
      <use xlink:href="#DejaVuSans-47" transform="translate(124.765625 0)"/>
@@ -3270,15 +3270,15 @@ z
    </g>
    <g id="text_29">
     <g id="patch_51">
-     <path d="M 394.098125 272.08 
-L 432.461875 272.08 
-L 432.461875 260.72 
-L 394.098125 260.72 
+     <path d="M 384.747187 274.68 
+L 441.812812 274.68 
+L 441.812812 258.12 
+L 384.747187 258.12 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- operands -->
-    <g style="fill: #222222" transform="translate(394.578125 268.6075) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(385.227187 269.71125) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-52"/>
      <use xlink:href="#DejaVuSans-53" transform="translate(61.1875 0)"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(124.671875 0)"/>
@@ -3291,7 +3291,7 @@ z
    </g>
    <g id="text_30">
     <!-- long instructions -->
-    <g style="fill: #222222" transform="translate(597.122578 297.648281) scale(0.09 -0.09)">
+    <g style="fill: #222222" transform="translate(575.643867 301.423711) scale(0.135 -0.135)">
      <use xlink:href="#DejaVuSans-Bold-4f"/>
      <use xlink:href="#DejaVuSans-Bold-52" transform="translate(34.28125 0)"/>
      <use xlink:href="#DejaVuSans-Bold-51" transform="translate(102.984375 0)"/>
@@ -3313,7 +3313,7 @@ z
    </g>
    <g id="text_31">
     <!-- skid -->
-    <g style="fill: #222222" transform="translate(522.945313 348.048906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(518.017969 348.028359) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-Bold-4e" d="M 538 4863 
 L 1656 4863 
@@ -3338,7 +3338,7 @@ z
    </g>
    <g id="text_32">
     <!-- buffer, -->
-    <g style="fill: #222222" transform="translate(521.40907 366.735398) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(515.218348 367.034637) scale(0.1065 -0.1065)">
      <defs>
       <path id="DejaVuSans-13ae" d="M 4531 4863 
 L 4531 4384 
@@ -3384,7 +3384,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(298.390625 0)"/>
     </g>
     <!-- 1 entry -->
-    <g style="fill: #222222" transform="translate(520.386469 375.282773) scale(0.069 -0.069)">
+    <g style="fill: #222222" transform="translate(513.639984 380.227324) scale(0.1065 -0.1065)">
      <use xlink:href="#DejaVuSans-14"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(63.625 0)"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(95.40625 0)"/>
@@ -3396,7 +3396,7 @@ z
    </g>
    <g id="text_33">
     <!-- mgpu_lsu -->
-    <g style="fill: #222222" transform="translate(679.122813 354.929297) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(667.684219 352.956445) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSansMono-Bold-50" d="M 2156 3150 
 Q 2259 3372 2418 3478 
@@ -3573,7 +3573,7 @@ z
    </g>
    <g id="text_34">
     <!-- memory, 4 load slots -->
-    <g style="fill: #222222" transform="translate(660.340461 371.179906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(637.928684 374.782641) scale(0.1215 -0.1215)">
      <defs>
       <path id="DejaVuSans-17" d="M 2419 4116 
 L 825 1625 
@@ -3619,7 +3619,7 @@ z
    </g>
    <g id="text_35">
     <!-- mgpu_divsq -->
-    <g style="fill: #222222" transform="translate(612.203516 437.621641) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(597.905273 435.437461) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSansMono-Bold-47" d="M 2472 3003 
 L 2472 4863 
@@ -3717,7 +3717,7 @@ z
    </g>
    <g id="text_36">
     <!-- one divider: div, rem, fdiv, fsqrt; -->
-    <g style="fill: #222222" transform="translate(576.992688 456.044906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(542.665969 456.885141) scale(0.1215 -0.1215)">
      <defs>
       <path id="DejaVuSans-54" d="M 947 1747 
 Q 947 1113 1208 752 
@@ -3783,7 +3783,7 @@ z
      <use xlink:href="#DejaVuSans-1e" transform="translate(1581.6875 0)"/>
     </g>
     <!-- lanes in turn, about 35 cycles each -->
-    <g style="fill: #222222" transform="translate(571.575633 466.314906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(534.334676 472.680141) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-4f"/>
      <use xlink:href="#DejaVuSans-44" transform="translate(27.78125 0)"/>
      <use xlink:href="#DejaVuSans-51" transform="translate(89.0625 0)"/>
@@ -3823,7 +3823,7 @@ z
    </g>
    <g id="text_37">
     <!-- mgpu_fpu -->
-    <g style="fill: #222222" transform="translate(617.922813 527.369297) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(606.484219 525.058945) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSansMono-Bold-49" d="M 2309 3806 
 L 2309 3500 
@@ -3859,7 +3859,7 @@ z
    </g>
    <g id="text_38">
     <!-- 64-entry queue → 4 FMA units -->
-    <g style="fill: #222222" transform="translate(581.33707 546.044906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(549.34752 546.885141) scale(0.1215 -0.1215)">
      <defs>
       <path id="DejaVuSans-19" d="M 2113 2584 
 Q 1688 2584 1439 2293 
@@ -3935,7 +3935,7 @@ z
      <use xlink:href="#DejaVuSans-56" transform="translate(1453.296875 0)"/>
     </g>
     <!-- (6 stages) → 16-entry queue -->
-    <g style="fill: #222222" transform="translate(584.579773 556.310586) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(554.334715 562.673496) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-b"/>
      <use xlink:href="#DejaVuSans-19" transform="translate(39.015625 0)"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(102.640625 0)"/>
@@ -3967,7 +3967,7 @@ z
    </g>
    <g id="text_39">
     <!-- loads, stores, AMOs, -->
-    <g style="fill: #222222" transform="translate(585.79 256.574375) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(565.485 255.261562) scale(0.12 -0.12)">
      <defs>
       <path id="DejaVuSans-32" d="M 2522 4238 
 Q 1834 4238 1429 3725 
@@ -4013,7 +4013,7 @@ z
      <use xlink:href="#DejaVuSans-f" transform="translate(983.46875 0)"/>
     </g>
     <!-- divides, long FP -->
-    <g style="fill: #222222" transform="translate(595.026875 266.6075) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(579.340312 270.31125) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-47"/>
      <use xlink:href="#DejaVuSans-4c" transform="translate(63.484375 0)"/>
      <use xlink:href="#DejaVuSans-59" transform="translate(91.265625 0)"/>
@@ -4034,7 +4034,7 @@ z
    </g>
    <g id="text_40">
     <!-- writeback buffer -->
-    <g style="fill: #222222" transform="translate(595.801836 661.621719) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(573.662754 659.837578) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSans-Bold-13aa" d="M 2841 4863 
 L 2841 4128 
@@ -4091,7 +4091,7 @@ z
    </g>
    <g id="text_41">
     <!-- priority: divider, LSU, FPU; writes rd -->
-    <g style="fill: #222222" transform="translate(569.86875 679.244906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(532.096875 680.085141) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-53"/>
      <use xlink:href="#DejaVuSans-55" transform="translate(63.484375 0)"/>
      <use xlink:href="#DejaVuSans-4c" transform="translate(104.59375 0)"/>
@@ -4132,7 +4132,7 @@ z
      <use xlink:href="#DejaVuSans-47" transform="translate(1714.015625 0)"/>
     </g>
     <!-- in a free W slot; clears the scoreboard bit -->
-    <g style="fill: #222222" transform="translate(558.411898 689.877195) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(514.476527 696.437332) scale(0.1215 -0.1215)">
      <defs>
       <path id="DejaVuSans-3a" d="M 213 4666 
 L 850 4666 
@@ -4198,15 +4198,15 @@ z
    </g>
    <g id="text_42">
     <g id="patch_52">
-     <path d="M 387.6575 678.88 
-L 433.1425 678.88 
-L 433.1425 667.52 
-L 387.6575 667.52 
+     <path d="M 376.52625 681.48 
+L 444.27375 681.48 
+L 444.27375 664.92 
+L 376.52625 664.92 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- late results -->
-    <g style="fill: #222222" transform="translate(388.1375 676.1825) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(377.00625 677.67375) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-4f"/>
      <use xlink:href="#DejaVuSans-44" transform="translate(27.78125 0)"/>
      <use xlink:href="#DejaVuSans-57" transform="translate(89.0625 0)"/>
@@ -4223,7 +4223,7 @@ z
    </g>
    <g id="text_43">
     <!-- mgpu_minkey -->
-    <g style="fill: #222222" transform="translate(98.863867 783.221641) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(83.135801 781.037461) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSansMono-Bold-51" d="M 3347 2272 
 L 3347 0 
@@ -4317,7 +4317,7 @@ z
    </g>
    <g id="text_44">
     <!-- key = {15 − call depth, PC} over -->
-    <g style="fill: #222222" transform="translate(64.455602 801.644906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(29.022223 802.485141) scale(0.1215 -0.1215)">
      <defs>
       <path id="DejaVuSans-20" d="M 678 2906 
 L 4684 2906 
@@ -4438,7 +4438,7 @@ z
      <use xlink:href="#DejaVuSans-55" transform="translate(1626.34375 0)"/>
     </g>
     <!-- the live lanes; the min key issues -->
-    <g style="fill: #222222" transform="translate(64.452516 811.914906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(29.017477 818.280141) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-57"/>
      <use xlink:href="#DejaVuSans-4b" transform="translate(39.203125 0)"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(102.578125 0)"/>
@@ -4477,7 +4477,7 @@ z
    </g>
    <g id="text_45">
     <!-- lane state (M9K) -->
-    <g style="fill: #222222" transform="translate(310.366406 783.462852) scale(0.095 -0.095)">
+    <g style="fill: #222222" transform="translate(288.069609 781.399277) scale(0.1425 -0.1425)">
      <defs>
       <path id="DejaVuSans-Bold-b" d="M 2413 -844 
 L 1484 -844 
@@ -4570,7 +4570,7 @@ z
    </g>
    <g id="text_46">
     <!-- PC and call depth of -->
-    <g style="fill: #222222" transform="translate(315.274844 801.644906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(293.925234 802.485141) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-33"/>
      <use xlink:href="#DejaVuSans-26" transform="translate(60.296875 0)"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(130.125 0)"/>
@@ -4593,7 +4593,7 @@ z
      <use xlink:href="#DejaVuSans-49" transform="translate(969.484375 0)"/>
     </g>
     <!-- each lane, per warp -->
-    <g style="fill: #222222" transform="translate(315.616148 811.914906) scale(0.079 -0.079)">
+    <g style="fill: #222222" transform="translate(294.450152 818.280141) scale(0.1215 -0.1215)">
      <use xlink:href="#DejaVuSans-48"/>
      <use xlink:href="#DejaVuSans-44" transform="translate(61.53125 0)"/>
      <use xlink:href="#DejaVuSans-46" transform="translate(122.8125 0)"/>
@@ -4617,15 +4617,15 @@ z
    </g>
    <g id="text_47">
     <g id="patch_53">
-     <path d="M 599.106875 801.28 
-L 682.493125 801.28 
-L 682.493125 789.92 
-L 599.106875 789.92 
+     <path d="M 578.500313 803.88 
+L 703.099688 803.88 
+L 703.099688 787.32 
+L 578.500313 787.32 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- next PC of each lane -->
-    <g style="fill: #222222" transform="translate(599.586875 798.5825) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(578.980313 800.07375) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-51"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(63.375 0)"/>
      <use xlink:href="#DejaVuSans-5b" transform="translate(123.15625 0)"/>
@@ -4650,15 +4650,15 @@ z
    </g>
    <g id="text_48">
     <g id="patch_54">
-     <path d="M 109.431875 586.88 
-L 151.208125 586.88 
-L 151.208125 565.12 
-L 109.431875 565.12 
+     <path d="M 99.227813 592.08 
+L 161.412188 592.08 
+L 161.412188 559.92 
+L 99.227813 559.92 
 z
 " style="fill: #ffffff; opacity: 0.95"/>
     </g>
     <!-- next issue -->
-    <g style="fill: #222222" transform="translate(109.911875 573.7825) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(99.707813 572.67375) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-51"/>
      <use xlink:href="#DejaVuSans-48" transform="translate(63.375 0)"/>
      <use xlink:href="#DejaVuSans-5b" transform="translate(123.15625 0)"/>
@@ -4671,7 +4671,7 @@ z
      <use xlink:href="#DejaVuSans-48" transform="translate(448.671875 0)"/>
     </g>
     <!-- PC, mask -->
-    <g style="fill: #222222" transform="translate(111.825 583.774375) scale(0.08 -0.08)">
+    <g style="fill: #222222" transform="translate(102.5775 587.661562) scale(0.12 -0.12)">
      <use xlink:href="#DejaVuSans-33"/>
      <use xlink:href="#DejaVuSans-26" transform="translate(60.296875 0)"/>
      <use xlink:href="#DejaVuSans-f" transform="translate(130.125 0)"/>
@@ -4684,7 +4684,7 @@ z
    </g>
    <g id="text_49">
     <!-- Control -->
-    <g style="fill: #222222" transform="translate(57.6 888.768906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(57.6 890.353359) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-26"/>
      <use xlink:href="#DejaVuSans-52" transform="translate(69.828125 0)"/>
      <use xlink:href="#DejaVuSans-51" transform="translate(131.015625 0)"/>
@@ -4696,7 +4696,7 @@ z
    </g>
    <g id="text_50">
     <!-- Compute -->
-    <g style="fill: #222222" transform="translate(324 887.87043) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(324 889.005645) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-26"/>
      <use xlink:href="#DejaVuSans-52" transform="translate(69.828125 0)"/>
      <use xlink:href="#DejaVuSans-50" transform="translate(131.015625 0)"/>
@@ -4708,7 +4708,7 @@ z
    </g>
    <g id="text_51">
     <!-- On-chip memory -->
-    <g style="fill: #222222" transform="translate(590.4 887.945469) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(590.4 889.118203) scale(0.1275 -0.1275)">
      <use xlink:href="#DejaVuSans-32"/>
      <use xlink:href="#DejaVuSans-51" transform="translate(78.71875 0)"/>
      <use xlink:href="#DejaVuSans-10" transform="translate(142.09375 0)"/>
@@ -4727,7 +4727,7 @@ z
    </g>
    <g id="text_52">
     <!-- Global-memory access -->
-    <g style="fill: #222222" transform="translate(57.6 913.865469) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(57.6 915.038203) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-2a" d="M 3809 666 
 L 3809 1919 
@@ -4779,7 +4779,7 @@ z
    </g>
    <g id="text_53">
     <!-- Off-chip memory (SDRAM) -->
-    <g style="fill: #222222" transform="translate(324 913.865469) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(324 915.038203) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-27" d="M 1259 4147 
 L 1259 519 
@@ -4827,7 +4827,7 @@ z
    </g>
    <g id="text_54">
     <!-- Host and board -->
-    <g style="fill: #222222" transform="translate(590.4 914.688906) scale(0.085 -0.085)">
+    <g style="fill: #222222" transform="translate(590.4 916.273359) scale(0.1275 -0.1275)">
      <defs>
       <path id="DejaVuSans-2b" d="M 628 4666 
 L 1259 4666 

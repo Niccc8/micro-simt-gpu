@@ -36,6 +36,8 @@ KEY_TEXT = {"control": "Control", "compute": "Compute", "local": "On-chip memory
             "host": "Host and board"}
 ALL_KINDS = ["control", "compute", "local", "access", "global", "host"]
 INK, WIRE = "#222222", "#333333"
+SCALE = 1.5      # every font size below is multiplied by this (readable when GitHub shrinks the image)
+PT = 10 / 72     # diagram units per point
 
 
 class Diagram:
@@ -45,23 +47,28 @@ class Diagram:
         self.ax.set_xlim(0, w)
         self.ax.set_ylim(h, 0)
         self.ax.axis("off")
+        self.fits = []   # (text, box): each label must stay inside its box (checked in save)
         self.text(2.5, 3.5, title, size=12.5, weight="bold", ha="left")
 
     def text(self, x, y, s, size=9, mono=False, ha="center", va="center", color=INK, **kw):
-        self.ax.text(x, y, s, fontsize=size, family=MONO if mono else SANS, ha=ha, va=va,
-                     color=color, linespacing=1.3, zorder=6, **kw)
+        return self.ax.text(x, y, s, fontsize=size * SCALE, family=MONO if mono else SANS, ha=ha,
+                            va=va, color=color, linespacing=1.3, zorder=6, **kw)
 
     def box(self, x, y, w, h, label, kind="plain", size=9.5, mono=False, sub=None, r=0.6):
         """A block: a bold name and, below it, smaller detail lines."""
         fill, edge = KIND[kind]
         self.ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle=f"round,pad=0,rounding_size={r}",
                                          fc=fill, ec=edge, lw=1.2, zorder=3))
-        if sub:
-            n = sub.count("\n") + 1
-            self.text(x + w / 2, y + h / 2 - 1.05 * n, label, size=size, mono=mono, weight="bold")
-            self.text(x + w / 2, y + h / 2 + 1.25, sub, size=size - 1.6)
+        cx, ts = x + w / 2, []
+        if sub:   # centre the label and the detail lines together, from their font sizes
+            lab_h = size * SCALE * 1.2 * PT
+            sub_h = (sub.count("\n") + 1) * (size - 1.4) * SCALE * 1.3 * PT
+            top = y + (h - lab_h - 0.8 - sub_h) / 2
+            ts.append(self.text(cx, top + lab_h / 2, label, size=size, mono=mono, weight="bold"))
+            ts.append(self.text(cx, top + lab_h + 0.8 + sub_h / 2, sub, size=size - 1.4))
         else:
-            self.text(x + w / 2, y + h / 2, label, size=size, mono=mono, weight="bold")
+            ts.append(self.text(cx, y + h / 2, label, size=size, mono=mono, weight="bold"))
+        self.fits += [(t, (x, y, w, h)) for t in ts]
 
     def group(self, x, y, w, h, title, kind="plain", size=9.5, band=4.0):
         """A container with a title band, as in the tiny-gpu and Vortex block diagrams."""
@@ -69,7 +76,8 @@ class Diagram:
         for yy, hh, fc, z in ((y, h, "#FFFFFF", 1), (y, band, fill, 2)):
             self.ax.add_patch(FancyBboxPatch((x, yy), w, hh, boxstyle="round,pad=0,rounding_size=0.8",
                                              fc=fc, ec=edge, lw=1.5, zorder=z))
-        self.text(x + w / 2, y + band / 2, title, size=size, weight="bold")
+        t = self.text(x + w / 2, y + band / 2, title, size=size, weight="bold", va="center_baseline")
+        self.fits.append((t, (x, y, w, band)))
 
     def wire(self, pts, label=None, at=None, head="end", size=8, dash=False, rot=0, color=WIRE):
         """An orthogonal connection through pts; head: end, start, both or none."""
@@ -89,7 +97,7 @@ class Diagram:
         fill, edge = KIND[kind]
         self.ax.add_patch(Rectangle((x, y), w, h, fc=fill, ec=edge, lw=lw, zorder=3))
         if text is not None:
-            self.text(x + w / 2, y + h / 2, text, size=size)
+            self.fits.append((self.text(x + w / 2, y + h / 2, text, size=size, va="center_baseline"), (x, y, w, h)))
 
     def key(self, x, y, kinds=ALL_KINDS, cols=3, dx=37):
         for i, k in enumerate(kinds):
@@ -100,6 +108,11 @@ class Diagram:
             self.text(cx + 4, cy, KEY_TEXT[k], size=8.5, ha="left")
 
     def save(self, name: str, png: Path | None):
+        inv = self.ax.transData.inverted()
+        for t, (x, y, w, h) in self.fits:
+            (x0, y1), (x1, y0) = inv.transform(t.get_window_extent().get_points())
+            if x0 < x + 0.4 or x1 > x + w - 0.4 or y0 < y + 0.2 or y1 > y + h - 0.2:
+                print(f"{name}: {ascii(t.get_text())} does not fit its box")
         self.fig.savefig(OUT / f"{name}.svg", facecolor="white", metadata={"Date": None})
         if png:
             self.fig.savefig(png / f"{name}.png", dpi=100, facecolor="white")
@@ -137,7 +150,7 @@ def system(png):
 
     d.group(58, 53, 51, 37, "mgpu_ctrl · 0xF000_0000", "control", size=9)
     d.box(59.5, 58.5, 24, 15, "launch regs", "control", sub="entry, argp,\nbdim, gdim,\nstatus, VGA", size=9)
-    d.box(84.5, 58.5, 23, 15, "dispatcher", "control", sub="blocks to the\ncore, 2 in\nflight", size=9)
+    d.box(84.5, 58.5, 23, 15, "dispatcher", "control", sub="blocks to the core,\n2 in flight", size=9)
     d.box(59.5, 74.5, 24, 14, "launch queue", "control", sub="LAUNCH, SHOW,\nJUMP, END", size=9)
     d.box(84.5, 74.5, 23, 14, "counters", "control", sub="18 events,\n40 bit", size=9)
     d.wire([(30, 47), (30, 50), (72, 50), (72, 53)])
@@ -149,7 +162,7 @@ def system(png):
     d.box(80, 112, 29, 13, "PLL", "control", sub="50 → 75 MHz;\nSDRAM clock\n(phase shift)")
     d.wire([(7, 42), (4.5, 42), (4.5, 114.5), (7, 114.5)], "0 host", at=(4.5, 85), rot=90)
     d.wire([(26.5, 106), (26.5, 111)], "1 core", at=(32, 108.5))
-    d.wire([(80, 101.5), (76, 101.5), (76, 114.5), (71, 114.5)], "2 scan-out", at=(76, 106), rot=90)
+    d.wire([(80, 101.5), (76, 101.5), (76, 114.5), (71, 114.5)], "2 scan-out", at=(76, 108.5), rot=90)
     d.wire([(65, 88.5), (65, 111)], "3 queue", at=(65, 100))
     d.box(15, 120.5, 48, 6, "sdram_ctrl · 16-byte lines, CL2", "access", size=8.5)
     d.wire([(39, 118), (39, 120.5)], head="both")
@@ -173,7 +186,7 @@ def core(png):
     cw, x0 = 15.6, 3
     for i, (s, n) in enumerate(names):
         d.cell(x0 + i * cw, 8.5, cw - 1, 5, "plain")
-        d.text(x0 + i * cw + (cw - 1) / 2, 11, f"{s}  {n}", size=9, weight="bold")
+        d.text(x0 + i * cw + (cw - 1) / 2, 11, f"{s}  {n}", size=9, weight="bold", va="center_baseline")
     stages = [("warp select", "control", "ready warp,\nround robin;\nissue PC, mask"),
               ("fetch", "local", "IMEM\n8 KB"),
               ("RF read", "local", "rs1, rs2,\nscoreboard\ncopy"),
@@ -225,7 +238,7 @@ def simt(png):
     """Threads, warps and blocks: how a launch maps to the two halves of the core."""
     d = Diagram(115, 136, "Threads, warps and blocks (v6)")
     d.group(2.5, 8, 33, 72, "launch", "control", size=9.5)
-    d.text(19, 16, "gdim blocks of\nbdim threads\n(bdim ≤ 64)", size=8.5)
+    d.text(19, 17.8, "gdim blocks of\nbdim threads\n(bdim ≤ 64)", size=8.5)
     for i, t in enumerate(["block 0 → half 0", "block 1 → half 1", "block 2 → half 0",
                            "block 3 → half 1", "…", "block gdim − 1"]):
         d.box(5, 23 + i * 7, 28, 5.6, t, "plain" if t == "…" else "compute", size=8.5)
@@ -259,8 +272,8 @@ def simt(png):
 
 def divergence(png):
     """MinSP-PC: an if/else in one warp, cycle by cycle."""
-    d = Diagram(115, 88, "Branch divergence: MinSP-PC (v6)")
-    d.group(2.5, 8, 48, 57, "kernel code (RV32)", "plain", size=9)
+    d = Diagram(115, 92, "Branch divergence: MinSP-PC (v6)")
+    d.group(2.5, 8, 48, 60, "kernel code (RV32)", "plain", size=9)
     code = [("0x40", "bge  t0,t1,0x50", "if (tid < 4)"), ("0x44", "addi a0,a0,1", "  a = a + 1"),
             ("0x48", "slli a0,a0,2", "  a = a << 2"), ("0x4c", "jal  x0,0x58", "else"),
             ("0x50", "addi a0,a0,-1", "  a = a - 1"), ("0x54", "sub  a0,x0,a0", "  a = -a"),
@@ -270,9 +283,9 @@ def divergence(png):
         d.text(4.5, y, pc, size=8.5, mono=True, ha="left", color="#666666")
         d.text(12, y, ins, size=8.5, mono=True, ha="left")
         d.text(37, y, src, size=8.5, ha="left", color="#2E6B30")
-    d.text(26.5, 60, "t0 = tid, t1 = 4. GCC keeps the blocks\nin source order (-fno-reorder-blocks).", size=8)
+    d.text(26.5, 61.5, "t0 = tid, t1 = 4. GCC keeps the blocks\nin source order (-fno-reorder-blocks).", size=8)
 
-    d.group(54, 8, 58.5, 57, "one warp of 8 lanes, instruction by instruction", "plain", size=9)
+    d.group(54, 8, 58.5, 60, "one warp of 8 lanes, instruction by instruction", "plain", size=9)
     d.text(60.5, 15.5, "PC", size=8.5, weight="bold")
     for ln in range(8):
         d.text(69 + ln * 3.4, 15.5, f"L{ln}", size=8, weight="bold")
@@ -286,11 +299,11 @@ def divergence(png):
             d.cell(67.5 + ln * 3.4, y, 3.0, 4.6, "compute" if ln in lanes else "plain")
         if note:
             d.text(96.5, y + 2.3, note, size=8, ha="left")
-    d.cell(60, 61, 3, 2.6, "compute")
-    d.text(64, 62.3, "issues", size=8, ha="left")
-    d.cell(76, 61, 3, 2.6, "plain")
-    d.text(80, 62.3, "waits (its PC is higher)", size=8, ha="left")
-    d.box(2.5, 70, 110, 15, "rule: mgpu_minkey, in the 2 cycles after each commit", "control",
+    d.cell(60, 63.5, 3, 2.6, "compute")
+    d.text(64, 64.8, "issues", size=8, ha="left")
+    d.cell(76, 63.5, 3, 2.6, "plain")
+    d.text(80, 64.8, "waits (its PC is higher)", size=8, ha="left")
+    d.box(2.5, 73, 110, 15, "rule: mgpu_minkey, in the 2 cycles after each commit", "control",
           sub="Each lane keeps its own PC and call depth. Over the live lanes the key is {15 − call depth, PC};\n"
               "the lanes with the smallest key issue together. A deeper call runs first, otherwise the lowest\n"
               "PC, so the lanes meet again at the join (0x58) without a reconvergence stack.", size=9.5)
@@ -313,7 +326,7 @@ def lsu(png):
         d.text(10, y + 2.8, f"half {hrow}", size=7.5)
         for b in range(8):
             d.cell(15.5 + b * 4.3, y, 4.0, 5.6, "local", f"B{b}", size=6.8)
-    d.text(28, 63.5, "8 banks × 512 words per half (16 KB);\naddress bit 14 selects the half", size=7.5)
+    d.text(28, 64.5, "8 banks × 512 words per half (16 KB);\naddress bit 14 selects the half", size=7.5)
     d.box(5, 69, 46, 11, "AMO", "compute", sub="read the words, write the new words\nin the next cycle (2 cycles per pass)")
     d.wire([(48, 19), (48, 22), (28, 22), (28, 25)])
 
