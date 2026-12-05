@@ -360,7 +360,7 @@ The last run of each kernel; v6 adds the frames shown per second of the demo.
 | v6 | bitonic[minsp] | 395,124 | 394,077 | 5268.3 | 2 |  |
 | v6 | fpmix | 72,434 | 73,182 | 965.8 | 2 |  |
 | v6 | gfx3d | 996,536 | 993,638 | 13287.1 | 2 |  |
-| v6 | gfx3d_demo | 928,591 | — | 12381.2 | 2 | 60.1 |
+| v6 | gfx3d_demo | 930,252 | — | 12403.4 | 2 | 60.1 |
 | v6 | histo | 22,040 | 22,204 | 293.9 | 2 |  |
 | v6 | histo_skew50 | 28,814 | 29,452 | 384.2 | 2 |  |
 | v6 | mandelbrot_i[minsp] | 176,400 | 176,389 | 2352.0 | 2 |  |
