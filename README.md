@@ -4,6 +4,10 @@ MGPU is a small GPU for a MAX 10 FPGA. Its threads run standard RISC-V code.
 Kernels are C functions. A stock RISC-V GCC compiles them.
 The design grows in seven versions (v0 to v6). Each version adds one architectural feature and measures what the feature gives.
 
+![The 3D demo rendered by MGPU on the DE10-Lite](docs/images/demo.gif)
+
+*The 3D demo (section [3D demo](#3d-demo)), rendered by MGPU on the board: 72 frames of one turn of the torus, 320 × 240, each read back over the JTAG UART and checked against the reference model (`tools/demo_gif.py`). The GIF plays at 25 frames/s; the board shows 60.1 frames/s.*
+
 - Specification: [docs/SPEC.md](docs/SPEC.md) (changes against the original: [docs/SPEC_ORIGINAL.md](docs/SPEC_ORIGINAL.md))
 - Audit of the original specification: [docs/AUDIT.md](docs/AUDIT.md)
 - Design decisions with sources: [docs/DECISIONS.md](docs/DECISIONS.md)
@@ -23,6 +27,12 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 | v4 | Scoreboard, load instructions in flight, greedy-then-oldest (option) | tagged `v4` (docs/v4.md) |
 | v5 | FP32 (Zfinx, bit-exact against TestFloat), shared-memory atomics, VGA scan-out and a 3D demo | tagged `v5` (docs/v5.md) |
 | v6 | 75 MHz (registered control), two resident blocks (16 warps), launch queue, one shared divider, MinSP-PC only, per-lane barrier wait; 3D demo 60.1 frames/s shown, 80.6 rendered [board] | tagged `v6` (docs/v6.md) |
+
+## Architecture
+
+![MGPU v6 system on the DE10-Lite](docs/images/system.svg)
+
+One core runs 16 warps of 8 lanes in a 7-stage pipeline, with two resident blocks of up to 64 threads (one in each half of the warps). The launch queue runs the kernels from SDRAM without the host, and the scan-out shows a framebuffer on the VGA port. Numbers on the arbiter wires are client numbers. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each block and has diagrams of the pipeline, the thread mapping, divergence, the load-store unit and the 3D demo. `tools/diagrams.py` draws all diagrams.
 
 ## Where the cycles go (v6, sim)
 
@@ -56,8 +66,9 @@ Each cycle either issues a warp instruction or has exactly one stall cause (docs
 | tb/ | cocotb tests, trace comparison, riscv-arch-test runner, SDRAM model |
 | formal/ | SymbiYosys properties |
 | fpga/de10lite/ | Quartus project and board instructions |
+| docs/ | Specification, decisions, architecture, version plans; images/ holds the diagrams and the demo GIF |
 | sw/ | crt0, linker script, mgpu.h, kernels, host library |
-| tools/ | Kernel build, benchmarks, random programs, result collection, timing census, PNG writer, baselines (tiny-gpu, PicoRV32) |
+| tools/ | Kernel build, benchmarks, random programs, result collection, timing census, PNG writer, baselines (tiny-gpu, PicoRV32), architecture diagrams, demo GIF capture |
 | synth/ | Yosys area script, Quartus timing script |
 | results/ | One CSV row per run, with git hash, tool versions and seed |
 

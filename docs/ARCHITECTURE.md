@@ -6,19 +6,11 @@ docs/SPEC.md is the specification of record.
 
 Current version: **v6** (pipelined, multithreaded, RV32IM, Zfinx FP32, shared-memory atomics, branch divergence, memory system, latency hiding, two resident blocks, launch queue, VGA scan-out; 75 MHz).
 
+The diagrams show the v6 RTL. They use one colour key, after the block diagrams of tiny-gpu, Vortex and eGPU: control (orange), compute (yellow), on-chip memory (green), global-memory access (blue), off-chip memory (red), host and board (grey). Arrows show the direction of the data; the numbers on the arbiter wires are client numbers. `py -3 tools/diagrams.py` draws them again (matplotlib).
+
 ## 1. System
 
-```
- host PC ──USB Blaster (JTAG UART)──> host_if ──> bus decode ──┬──> IMEM (8 KB, write)
-                                                               ├──> mgpu_ctrl (registers, dispatcher,
-                                                               │     counters, launch queue)
-                                                               └──> mem_arb ──> sdram_ctrl ──> SDRAM 64 MB
-                                                                     ^  ^  ^
- mgpu_ctrl ──block start──> mgpu_core ──> mgpu_lsu ──line requests───┘  │  │
-                            mgpu_core <──instruction fetch── IMEM       │  │
- mgpu_ctrl launch queue ──command reads─────────────────────────────────┘  │
- vga_scan ──line reads──────────────────────────────────────────────────────┘──> VGA DAC
-```
+![MGPU v6 system on the DE10-Lite](images/system.svg)
 
 | Block | File | Function |
 |---|---|---|
@@ -44,9 +36,13 @@ The core has 16 warps in two halves of 8 (D-61). Block b runs in half b % 2. Eac
 The controller keeps two blocks in flight: when the block of one half ends, the next block starts in that half while the other half runs on.
 The thread slot is `warp × 8 + lane` (0–127); the `warp` CSR gives the warp number in the core (0–15).
 
+![Threads, warps and blocks](images/simt.svg)
+
 ## 3. Core
 
 The warps share one 7-stage pipeline. One warp instruction can start in every cycle.
+
+![mgpu_core pipeline](images/core.svg)
 
 | Stage | Work |
 |---|---|
@@ -79,6 +75,8 @@ In X, each lane computes its own next PC. When an instruction commits (W, or a l
 `jal`/`jalr` with rd ∈ {x1, x5} increment the depth; `jalr` with rs1 ∈ {x1, x5} and rd = x0 decrements it.
 v2–v5 also had an IPDOM stack variant (parameter `Reconv`). v6 removes it: both schemes measured within 1 % (D-54).
 Kernels build with `-fno-reorder-blocks`, so GCC keeps branch bodies in source order and the lowest-PC rule keeps the lanes together (D-58).
+
+![Branch divergence with MinSP-PC](images/divergence.svg)
 
 ### 3.2 Long instructions (v3–v6)
 
@@ -129,6 +127,8 @@ Long instructions start from short fault checks that formal verification proves 
 
 The LSU front end runs one warp instruction at a time. It serves the shared-memory lanes first, then the SDRAM lanes.
 A load holds one of 4 slots (v4). When the front end has sent all groups of a load, it takes the next instruction while the slot waits for its fills. A slot completes when all its reads are answered.
+
+![mgpu_lsu](images/lsu.svg)
 
 **Shared memory.** 2 × 16 KB: address bit 14 selects the half of the warp's block (v6). 8 banks of 4 bytes (bank = address bits [4:2]); each bank is 4 byte-wide M9K RAMs.
 One pass per cycle; the data of a load pass comes one cycle later. In each bank, the lowest pending lane is the leader.
@@ -186,6 +186,8 @@ The controller reads 16-byte commands from SDRAM (arbiter client 3) and runs the
 Registers: 0x040 QADDR (first command), 0x044 QCTRL (write 1: start, 0: stop), 0x048 SHOWN (framebuffers shown).
 A launch fault stops the queue. The counters clear when the queue starts.
 The 3D demo writes one turn of the torus as commands (4 launches and one SHOW per frame, three framebuffers) and loops with JUMP, so it shows a new frame at each display refresh.
+
+![3D demo from the launch queue](images/demo.svg)
 
 ## 6. Host interface
 
