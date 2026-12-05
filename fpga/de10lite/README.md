@@ -33,7 +33,7 @@ The bitstream is `output_files\mgpu.sof`.
 
 1. In WSL, build the kernels for the version on the board:
    ```
-   cd /mnt/c/Users/user/Desktop/A/gpu && source env.sh
+   cd <repository in WSL> && source env.sh
    python3 -c "import sys; sys.path.insert(0,'tools'); import mgpulib as M; [f(6) for t in (M.BENCHMARKS, M.DIVERGENT, M.MEMSYS, M.FPK) for f in t.values()]"
    ```
 2. In Windows PowerShell, install the host packages once (matplotlib is for `live` only):
@@ -43,7 +43,7 @@ The bitstream is `output_files\mgpu.sof`.
 3. Set the environment (each new PowerShell window):
    ```
    $env:PATH = "C:\altera_lite\25.1std\quartus\bin64;" + $env:PATH
-   $env:MGPU_BUILD = "\\wsl.localhost\Ubuntu-24.04\home\nicholas\mgpu-build"
+   $env:MGPU_BUILD = "\\wsl.localhost\Ubuntu-24.04\home\<user>\mgpu-build"   # <user>: your WSL user
    $env:MGPU_NO_BUILD = "1"
    ```
 4. From the repository root, run:

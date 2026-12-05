@@ -6,7 +6,7 @@ row to results/v<N>/board.csv with the source label "board".
 Setup (Windows, board on USB):
   pip install intel-jtag-uart pyelftools numpy matplotlib     (matplotlib: live only)
   set PATH=C:\\altera_lite\\25.1std\\quartus\\bin64;%PATH%      (for jtag_atlantic.dll)
-  set MGPU_BUILD=\\\\wsl.localhost\\Ubuntu-24.04\\home\\nicholas\\mgpu-build
+  set MGPU_BUILD=\\\\wsl.localhost\\Ubuntu-24.04\\home\\<user>\\mgpu-build    (<user>: your WSL user)
   set MGPU_NO_BUILD=1
 Usage:
   python sw/host/mgpu.py id
