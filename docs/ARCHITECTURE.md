@@ -8,6 +8,10 @@ Current version: **v6** (pipelined, multithreaded, RV32IM, Zfinx FP32, shared-me
 
 The diagrams show the v6 RTL. They use one colour key, after the block diagrams of tiny-gpu, Vortex and eGPU: control (orange), compute (yellow), on-chip memory (green), global-memory access (blue), off-chip memory (red), host and board (grey). Arrows show the direction of the data; the numbers on the arbiter wires are client numbers. `py -3 tools/diagrams.py` draws them again (matplotlib).
 
+![MGPU v6 microarchitecture](images/micro.svg)
+
+The whole machine: the board on the left; on the right the core, one dashed region per pipeline stage (sections 3 and 3.0–3.7), the long instructions (3.2, 4), the writeback buffer, and the commit path through the lane state and `mgpu_minkey` back to the warp table (3.1). The sections below show each part in more detail.
+
 ## 1. System
 
 ![MGPU v6 system on the DE10-Lite](images/system.svg)

@@ -54,11 +54,11 @@ class Diagram:
         return self.ax.text(x, y, s, fontsize=size * SCALE, family=MONO if mono else SANS, ha=ha,
                             va=va, color=color, linespacing=1.3, zorder=6, **kw)
 
-    def box(self, x, y, w, h, label, kind="plain", size=9.5, mono=False, sub=None, r=0.6):
+    def box(self, x, y, w, h, label, kind="plain", size=9.5, mono=False, sub=None, r=0.6, lw=1.2):
         """A block: a bold name and, below it, smaller detail lines."""
         fill, edge = KIND[kind]
         self.ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle=f"round,pad=0,rounding_size={r}",
-                                         fc=fill, ec=edge, lw=1.2, zorder=3))
+                                         fc=fill, ec=edge, lw=lw, zorder=3))
         cx, ts = x + w / 2, []
         if sub:   # centre the label and the detail lines together, from their font sizes
             lab_h = size * SCALE * 1.2 * PT
@@ -78,6 +78,16 @@ class Diagram:
                                              fc=fc, ec=edge, lw=1.5, zorder=z))
         t = self.text(x + w / 2, y + band / 2, title, size=size, weight="bold", va="center_baseline")
         self.fits.append((t, (x, y, w, band)))
+
+    def region(self, x, y, w, h, title, size=8):
+        """A dashed pipeline-stage region, as in the Vortex core figure."""
+        self.ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.8",
+                                         fc="#FAFAF7", ec="#888888", lw=1.1, ls=(0, (4, 3)), zorder=1))
+        t = self.text(x + w / 2, y + 2.3, title, size=size, weight="bold", va="center_baseline")
+        self.fits.append((t, (x, y, w, 4.6)))
+
+    def dot(self, x, y):
+        self.ax.plot([x], [y], "o", color=WIRE, ms=4, zorder=5)
 
     def wire(self, pts, label=None, at=None, head="end", size=8, dash=False, rot=0, color=WIRE):
         """An orthogonal connection through pts; head: end, start, both or none."""
@@ -120,6 +130,127 @@ class Diagram:
 
 
 # ---------------------------------------------------------------------------------------------
+def micro(png):
+    """The whole machine in one figure: the board on the left, the core zoomed on the right."""
+    d = Diagram(152, 116, "MGPU v6 microarchitecture")
+    # Board and FPGA (context; docs/images/system.svg has every connection).
+    d.box(3, 9, 26, 7, "Host PC", "host", sub="mgpu.py", size=8)
+    d.group(2.5, 22, 27.5, 78, "DE10-Lite", "host", size=8, band=3.5)
+    d.group(4, 28, 24.5, 57.5, "MAX 10 FPGA", "plain", size=8.5, band=3.5)
+    d.wire([(25, 16), (25, 33.5)], "JTAG UART", at=(25, 19), head="both", size=8)
+    d.box(5.5, 33.5, 21.5, 6, "host_if, bus decode", "control", size=8)
+    d.box(5.5, 42, 21.5, 9, "mgpu_ctrl", "control", mono=True, sub="dispatcher,\nlaunch queue", size=8.5)
+    d.box(5.5, 54, 21.5, 10, "mgpu_core", "compute", mono=True, sub="16 warps × 8 lanes", size=8.5, lw=2.4)
+    d.box(5.5, 67, 21.5, 7, "mem_arb, sdram_ctrl", "access", size=8)
+    d.box(10, 77, 17, 6, "vga_scan → VGA", "access", mono=True, size=8)
+    d.box(5.5, 89, 21.5, 8, "SDRAM 64 MB", "global", size=8.5)
+    d.wire([(16.25, 39.5), (16.25, 42)])
+    d.wire([(16.25, 51), (16.25, 54)])
+    d.wire([(16.25, 64), (16.25, 67)], head="both")
+    d.wire([(18.5, 74), (18.5, 77)])
+    d.wire([(7.5, 74), (7.5, 89)], head="both")
+    for y0, y1 in ((54, 7), (64, 103.5)):      # zoom lines to the core
+        d.ax.plot([27, 32], [y0, y1], color="#999999", lw=0.9, zorder=2)
+
+    # The core, one dashed region per pipeline stage.
+    d.group(32, 7, 118, 96.5, "mgpu_core: one 7-stage pipeline, 16 warps × 8 lanes, 75 MHz", "compute",
+            size=8, band=3.5)
+    cols = [("S", "select", 20), ("F", "fetch", 11), ("D", "read", 18), ("R", "decode", 17),
+            ("X", "execute", 23), ("M", "multiply", 12), ("W", "commit", 11)]
+    x, cx = 34.0, {}
+    for s, n, w in cols:
+        d.region(x, 13.5, w, 49.5, f"{s} {n}", size=7.8)
+        cx[s] = (x, w)
+        x += w + 0.35
+    ym = 40   # the main instruction path
+
+    # S: warp table, scheduler and the per-warp wait bits.
+    d.text(36, 18.3, "warp table", size=7.3, ha="left")
+    for c, (x0, w, t) in enumerate([(35.5, 4, "w"), (39.5, 6, "PC"), (45.5, 7, "mask")]):
+        d.cell(x0, 19.3, w, 2.8, "local", t, size=6.5)
+        for r, lab in enumerate(["w0", "w1", "⋮", "w15"]):
+            d.cell(x0, 22.1 + r * 2.7, w, 2.7, "plain", lab if c == 0 else None, size=6.5)
+    d.wire([(51.5, 10.5), (51.5, 19.3)])
+    d.text(50.5, 12.2, "block start (mgpu_ctrl)", size=7.3, ha="right")
+    d.box(35.5, 34.5, 17, 10.5, "warp scheduler", "control", sub="round robin over\nready warps", size=8)
+    d.wire([(44, 32.9), (44, 34.5)])
+    for i, t in enumerate(["live lanes", "barrier wait", "scoreboard wait", "busy-unit wait"]):
+        d.cell(35.5, 48.5 + i * 3.45, 17, 2.9, "local", t, size=6.8)
+    d.wire([(44, 48.5), (44, 45)])
+    # F: instruction memory (in mgpu_top; the host writes it).
+    d.box(55.35, 30, 9, 16, "IMEM", "local", sub="8 KB\n(mgpu_top)", size=7.5)
+    d.wire([(52.5, ym), (55.35, ym)])
+    # D: the fetched instruction gives the register-file read addresses.
+    d.box(66.7, 19, 16, 12, "register file", "local", sub="3 copies × 8 lanes\n× 512 × 32 bit", size=8)
+    d.box(66.7, 34.5, 16, 10.5, "instruction", "control", sub="rs1, rs2, rs3\n→ RF addresses", size=8)
+    d.wire([(64.35, ym), (66.7, ym)])
+    d.wire([(74.7, 34.5), (74.7, 31)])
+    # R: operand select and decode; the scoreboard check.
+    d.box(85.05, 19, 15, 12, "operands", "control", sub="rs1 / PC / 0;\nrs2 / imm", size=8)
+    d.box(85.05, 34.5, 15, 10.5, "decoder", "control", sub="mgpu_decode;\nhazard check", size=8)
+    d.box(85.05, 48.5, 15, 12, "scoreboard", "local",
+          sub="32 pending bits\nper warp: set\nin M, cleared at\nwriteback", size=8)
+    d.wire([(82.7, 25), (85.05, 25)])
+    d.wire([(82.7, ym), (85.05, ym)])
+    d.wire([(92.55, 34.5), (92.55, 31)])
+    d.wire([(92.55, 48.5), (92.55, 45)])
+    # X: eight lanes of the same datapath.
+    for k in (2, 1):
+        d.ax.add_patch(FancyBboxPatch((102.4 + 0.6 * k, 19 + 0.6 * k), 20, 41,
+                                      boxstyle="round,pad=0,rounding_size=0.8",
+                                      fc=KIND["compute"][0], ec=KIND["compute"][1], lw=1.2, zorder=1.5))
+    d.group(102.4, 19, 20, 41, "lane × 8", "compute", size=8.5, band=3.4)
+    for i, t in enumerate(["ALU, branch", "MUL start", "FP simple", "address map", "CSR",
+                           "next PC, depth"]):
+        d.box(103.4, 23.2 + i * 5.9, 18, 4.8, t, "compute", size=8)
+    d.wire([(100.05, 25), (102.4, 25)])
+    d.wire([(100.05, ym), (102.4, ym)])
+    # M: the multiply ends; the fault with the highest priority.
+    d.box(125.75, 24, 10, 10, "MUL end", "compute", size=8)
+    d.box(125.75, 36.5, 10, 10.5, "faults", "control", sub="cause,\nlowest lane", size=8)
+    d.wire([(122.4, 31.5), (125.75, 31.5)])
+    d.wire([(122.4, ym), (125.75, ym)])
+    # W: every instruction commits (or is replayed).
+    d.box(138.1, 26, 9, 26, "commit", "control", sub="writes rd;\nnext PCs;\nretire or\nreplay", size=8)
+    d.wire([(135.75, 29), (138.1, 29)])
+    d.wire([(135.75, ym), (138.1, ym)])
+    d.wire([(142.6, 26), (142.6, 12.2), (80, 12.2), (80, 19)], "rd write (W or writeback buffer)",
+           at=(111, 12.2), size=7.3)
+
+    # Long instructions, the writeback buffer and the return paths.
+    d.group(82, 66, 44, 32.5, "long instructions (from X)", "plain", size=8.5, band=3.5)
+    d.box(84, 72, 11, 8.5, "skid", "access", sub="1 entry", size=8)
+    d.box(97, 72, 27, 8.5, "mgpu_lsu", "access", mono=True,
+          sub="shared 2 × 16 KB, L1 8 KB;\nlines to mem_arb", size=8)
+    d.box(84, 82.5, 40, 7, "mgpu_divsq", "compute", mono=True,
+          sub="div, rem, fdiv, fsqrt: one lane at a time", size=8)
+    d.box(84, 91.5, 40, 6, "mgpu_fpu", "compute", mono=True,
+          sub="64-entry queue → 4 FMA (6 stages) → 16-entry queue", size=8)
+    d.wire([(112, 61.2), (112, 66)])
+    d.wire([(95, 76.25), (97, 76.25)])
+    d.box(129, 70, 19, 28, "writeback buffer", "control",
+          sub="priority:\ndivider, LSU,\nFPU; one result\nper free W slot", size=8.5)
+    for y in (76.25, 86, 94.5):
+        d.wire([(124, y), (129, y)])
+    d.wire([(138.5, 70), (138.5, 52)])
+    d.box(35, 67, 21, 11, "mgpu_minkey", "control", mono=True,
+          sub="next issue PC, mask:\nmin {15 − depth, PC}", size=8)
+    d.box(35, 82, 21, 13, "lane state (M9K)", "local", sub="PC and call depth\nof each lane", size=8)
+    d.wire([(45.5, 82), (45.5, 78)])
+    d.wire([(35, 72.5), (33.2, 72.5), (33.2, 26.8), (35.5, 26.8)])
+    d.wire([(147.1, 45), (149.2, 45), (149.2, 100.8), (45.5, 100.8), (45.5, 95)],
+           "commit: lane PCs, depths, live and bar bits", at=(100, 100.8), size=7.3)
+    d.box(59, 67, 20, 13, "barrier", "control",
+          sub="a lane waits at bar;\nthe half goes on when\nall live warps wait", size=8)
+    d.wire([(57.5, 100.8), (57.5, 73.5), (59, 73.5)])
+    d.dot(57.5, 100.8)
+    d.wire([(61, 67), (61, 53.4), (52.5, 53.4)])
+    d.box(59, 83, 20, 14.5, "replay", "control",
+          sub="hazard, full skid,\nbusy divider or\nfull FPU queue: the\nwarp waits and\nissues again", size=8)
+    d.key(4, 108, cols=3, dx=40)
+    d.save("micro", png)
+
+
 def system(png):
     """The board, the FPGA top level (mgpu_top) and the host."""
     d = Diagram(115, 165, "MGPU v6: system on the DE10-Lite board")
@@ -400,7 +531,7 @@ def main() -> None:
     ap.add_argument("--png", type=Path, help="also write PNG previews to this directory")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    for f in (system, core, simt, divergence, lsu, demo):
+    for f in (micro, system, core, simt, divergence, lsu, demo):
         f(a.png)
     print(f"wrote {OUT}")
 

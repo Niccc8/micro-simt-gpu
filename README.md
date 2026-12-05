@@ -30,9 +30,9 @@ The design grows in seven versions (v0 to v6). Each version adds one architectur
 
 ## Architecture
 
-![MGPU v6 system on the DE10-Lite](docs/images/system.svg)
+![MGPU v6 microarchitecture](docs/images/micro.svg)
 
-One core runs 16 warps of 8 lanes in a 7-stage pipeline, with two resident blocks of up to 64 threads (one in each half of the warps). The launch queue runs the kernels from SDRAM without the host, and the scan-out shows a framebuffer on the VGA port. Numbers on the arbiter wires are client numbers. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each block and has diagrams of the pipeline, the thread mapping, divergence, the load-store unit and the 3D demo. `tools/diagrams.py` draws all diagrams.
+One core runs 16 warps of 8 lanes in a 7-stage pipeline, with two resident blocks of up to 64 threads (one in each half of the warps). The figure shows the board on the left and the core on the right, one dashed region per pipeline stage; below them are the long-latency units, the writeback buffer and the commit path that selects each warp's next PC. The launch queue runs the kernels from SDRAM without the host, and the scan-out shows a framebuffer on the VGA port. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each block and has diagrams of the system, the pipeline, the thread mapping, divergence, the load-store unit and the 3D demo. `tools/diagrams.py` draws all diagrams.
 
 ## Where the cycles go (v6, sim)
 
