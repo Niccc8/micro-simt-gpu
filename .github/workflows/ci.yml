@@ -105,7 +105,9 @@ jobs:
         run: |
           mkdir -p $MGPU_TOOLS/sail
           curl -sL https://github.com/riscv/sail-riscv/releases/download/$SAIL_VER/sail-riscv-Linux-x86_64.tar.gz | tar xz -C $MGPU_TOOLS/sail --strip-components=1
-          git clone -q https://github.com/riscv/riscv-arch-test.git $MGPU_TOOLS/riscv-arch-test
+          # The tools cache may already hold the clone (it is saved after this step).
+          [ -d $MGPU_TOOLS/riscv-arch-test/.git ] ||
+            git clone -q https://github.com/riscv/riscv-arch-test.git $MGPU_TOOLS/riscv-arch-test
           git -C $MGPU_TOOLS/riscv-arch-test checkout -q $ACT_COMMIT
           python3 -m venv ~/mgpu-venv
           ~/mgpu-venv/bin/pip install -q "cocotb>=2.0,<3" numpy pytest pyelftools
